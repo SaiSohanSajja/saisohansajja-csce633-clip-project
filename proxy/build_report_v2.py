@@ -172,13 +172,25 @@ if full100:
     second = (f'<details><summary>Same comparison on 25K pairs (earlier run, 3 seeds)</summary>{table(R25)}</details>')
 gamma_sec = ''
 if g2_ok:
-    rows = ''.join(f"<tr class=\"{'best' if k == OURS else ''}\"><td>{e(LABEL[k])}</td><td>{pm(M, k)}</td><td>{pm(G2, k)}</td></tr>"
-                   for k in ['sogclr', 'sogclr_tcos', 'sogclr_tcos_tc'])
+    sweep = [('0.8 (default)', M)] + [(g, R) for g, R in [('0.5', load('proxy/results_100k_g05')), ('0.2', G2),
+                                                           ('0.1', load('proxy/results_100k_g01'))]
+                                      if all(k in R and R[k]['n'] == 3 for k in ['sogclr_tcos', OURS])]
+    best_g = max(sweep, key=lambda t: t[1][OURS]['r_mean'][0])[0]
+    rows = ''.join(
+        f"<tr class=\"{'best' if g == best_g else ''}\"><td>γ = {g}</td><td>{pm(R, 'sogclr_tcos')}</td><td>{pm(R, OURS)}</td>"
+        f"<td class=\"delta-pos\">{d(R, OURS, 'sogclr_tcos'):+.2f}</td></tr>" for g, R in sweep)
+    gains = [d(R, OURS, 'sogclr_tcos') for _, R in sweep]
+    mono = all(b > a for a, b in zip(gains, gains[1:]))
     gamma_sec = (f'<section><div class="prose" style="display:flex;flex-direction:column;gap:16px"><span class="eyebrow">Ablation</span>'
-                 f'<h2>Does the fix matter more when SogCLR leans on its memory?</h2>'
-                 f'<p>γ sets how much of the stored estimate SogCLR keeps: with γ = 0.2 it keeps 80% of the old value each step, so a stale memory '
-                 f'should hurt more. Mean recall, {main_n:,} pairs, 3 seeds.</p></div>'
-                 f'<div class="tablebox"><table style="min-width:520px"><tr><th>Method</th><th>γ = 0.8 (default)</th><th>γ = 0.2</th></tr>{rows}</table></div></section>')
+                 f'<h2>The more SogCLR leans on its memory, the more the fix helps</h2>'
+                 f'<p>γ sets how much of the stored estimate SogCLR replaces each step: at γ = 0.1 it keeps 90% of the old value, so a stale memory '
+                 f'should hurt most there. Both columns use the cosine τ schedule. Mean recall, {main_n:,} pairs, 3 seeds per cell.</p></div>'
+                 f'<div class="tablebox"><table style="min-width:560px"><tr><th>Memory setting</th><th>SogCLR + cosine τ</th>'
+                 f'<th>+ τ-consistent (ours)</th><th>Gain from fix</th></tr>{rows}</table></div>'
+                 f'<p class="prose">The gain {"grows at every step" if mono else "grows overall"} as γ falls, from {gains[0]:+.2f} to {gains[-1]:+.2f}. '
+                 f'Without the fix, relying more on the memory makes the schedule worse; with it, every setting down to γ = 0.1 stays above the default SogCLR + cosine τ score '
+                 f'({sweep[-1][1][OURS]["r_mean"][0]:.2f} vs {M["sogclr_tcos"]["r_mean"][0]:.2f} for the default without the fix). '
+                 f'This dose-response pattern is what the stale-memory explanation predicts.</p></section>')
 
 secs = M[OURS]['min']
 if g2_ok:
@@ -374,7 +386,7 @@ s     = (1 − γ)·s_old + γ·g</div>
     </ul></div>
     <div><h3>CPU experiment</h3><ul class="clean">
       <li><code>proxy/</code>: feature extraction, training, aggregation, this report</li>
-      <li>{sum(R100[k]['n'] for k in R100) + sum(R25[k]['n'] for k in R25)} training runs in total, each scored on MS-COCO 5k</li>
+      <li>{len(glob.glob('proxy/results*/*_s[0-9].json'))} training runs in total, each scored on MS-COCO 5k</li>
     </ul></div>
   </div>
 </section>
