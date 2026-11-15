@@ -1,0 +1,21 @@
+clip_s0 --feat_dir ../data/features --threads 2 --hidden 0 --lr 1e-3 --txt_tag _mean --seed 0 --loss clip
+sogclr_s0 --feat_dir ../data/features --threads 2 --hidden 0 --lr 1e-3 --txt_tag _mean --seed 0 --loss sogclr
+sogclr_fn_s0 --feat_dir ../data/features --threads 2 --hidden 0 --lr 1e-3 --txt_tag _mean --seed 0 --loss sogclr_fn --fn_threshold 0.5 --fn_topk 2 --fn_start_epoch 5 --fn_alpha 0.0
+sogclr_fn_soft_s0 --feat_dir ../data/features --threads 2 --hidden 0 --lr 1e-3 --txt_tag _mean --seed 0 --loss sogclr_fn --fn_threshold 0.5 --fn_topk 2 --fn_start_epoch 5 --fn_alpha 0.5
+sogclr_tcos_s0 --feat_dir ../data/features --threads 2 --hidden 0 --lr 1e-3 --txt_tag _mean --seed 0 --loss sogclr --temp_sched cosine --temp_min 0.01 --temp_max 0.05 --temp_period 10
+sogclr_fn_tcos_s0 --feat_dir ../data/features --threads 2 --hidden 0 --lr 1e-3 --txt_tag _mean --seed 0 --loss sogclr_fn --fn_threshold 0.5 --fn_topk 2 --fn_start_epoch 5 --fn_alpha 0.0 --temp_sched cosine --temp_min 0.01 --temp_max 0.05 --temp_period 10
+clip_tcos_s0 --feat_dir ../data/features --threads 2 --hidden 0 --lr 1e-3 --txt_tag _mean --seed 0 --loss clip --temp_sched cosine --temp_min 0.01 --temp_max 0.05 --temp_period 10
+clip_s1 --feat_dir ../data/features --threads 2 --hidden 0 --lr 1e-3 --txt_tag _mean --seed 1 --loss clip
+sogclr_s1 --feat_dir ../data/features --threads 2 --hidden 0 --lr 1e-3 --txt_tag _mean --seed 1 --loss sogclr
+sogclr_fn_s1 --feat_dir ../data/features --threads 2 --hidden 0 --lr 1e-3 --txt_tag _mean --seed 1 --loss sogclr_fn --fn_threshold 0.5 --fn_topk 2 --fn_start_epoch 5 --fn_alpha 0.0
+sogclr_fn_soft_s1 --feat_dir ../data/features --threads 2 --hidden 0 --lr 1e-3 --txt_tag _mean --seed 1 --loss sogclr_fn --fn_threshold 0.5 --fn_topk 2 --fn_start_epoch 5 --fn_alpha 0.5
+sogclr_tcos_s1 --feat_dir ../data/features --threads 2 --hidden 0 --lr 1e-3 --txt_tag _mean --seed 1 --loss sogclr --temp_sched cosine --temp_min 0.01 --temp_max 0.05 --temp_period 10
+sogclr_fn_tcos_s1 --feat_dir ../data/features --threads 2 --hidden 0 --lr 1e-3 --txt_tag _mean --seed 1 --loss sogclr_fn --fn_threshold 0.5 --fn_topk 2 --fn_start_epoch 5 --fn_alpha 0.0 --temp_sched cosine --temp_min 0.01 --temp_max 0.05 --temp_period 10
+clip_tcos_s1 --feat_dir ../data/features --threads 2 --hidden 0 --lr 1e-3 --txt_tag _mean --seed 1 --loss clip --temp_sched cosine --temp_min 0.01 --temp_max 0.05 --temp_period 10
+clip_s2 --feat_dir ../data/features --threads 2 --hidden 0 --lr 1e-3 --txt_tag _mean --seed 2 --loss clip
+sogclr_s2 --feat_dir ../data/features --threads 2 --hidden 0 --lr 1e-3 --txt_tag _mean --seed 2 --loss sogclr
+sogclr_fn_s2 --feat_dir ../data/features --threads 2 --hidden 0 --lr 1e-3 --txt_tag _mean --seed 2 --loss sogclr_fn --fn_threshold 0.5 --fn_topk 2 --fn_start_epoch 5 --fn_alpha 0.0
+sogclr_fn_soft_s2 --feat_dir ../data/features --threads 2 --hidden 0 --lr 1e-3 --txt_tag _mean --seed 2 --loss sogclr_fn --fn_threshold 0.5 --fn_topk 2 --fn_start_epoch 5 --fn_alpha 0.5
+sogclr_tcos_s2 --feat_dir ../data/features --threads 2 --hidden 0 --lr 1e-3 --txt_tag _mean --seed 2 --loss sogclr --temp_sched cosine --temp_min 0.01 --temp_max 0.05 --temp_period 10
+sogclr_fn_tcos_s2 --feat_dir ../data/features --threads 2 --hidden 0 --lr 1e-3 --txt_tag _mean --seed 2 --loss sogclr_fn --fn_threshold 0.5 --fn_topk 2 --fn_start_epoch 5 --fn_alpha 0.0 --temp_sched cosine --temp_min 0.01 --temp_max 0.05 --temp_period 10
+clip_tcos_s2 --feat_dir ../data/features --threads 2 --hidden 0 --lr 1e-3 --txt_tag _mean --seed 2 --loss clip --temp_sched cosine --temp_min 0.01 --temp_max 0.05 --temp_period 10
