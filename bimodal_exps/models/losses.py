@@ -179,7 +179,8 @@ class SogCLR_FN_Loss(nn.Module):
     With fn_threshold > 1 (cosine never exceeds 1) this reduces exactly to SogCLR_Loss.
     """
     def __init__(self, N=2900000, gamma=0.8, temperature=0.01, world_size=1, bsz=128,
-                 fn_threshold=0.9, fn_alpha=0.0, fn_start_epoch=5, fn_topk=2, device=None):
+                 fn_threshold=0.9, fn_alpha=0.0, fn_start_epoch=5, fn_topk=2, device=None,
+                 tau_consistent=False):
         super(SogCLR_FN_Loss, self).__init__()
         if device is None:
             device = 'cuda' if torch.cuda.is_available() else 'cpu'
@@ -197,6 +198,16 @@ class SogCLR_FN_Loss(nn.Module):
         self.fn_start_epoch = fn_start_epoch
         self.fn_topk = fn_topk
         self.last_fn_frac = 0.0  # fraction of negatives flagged in the last batch (for logging)
+        self.last_wmean = 0.0    # mean weight on a negative in the last batch (1 = healthy scale)
+        # tau-consistent state (novelty 3): instead of s and a monotone running max b, both in units of
+        # 1/tau, store L = log(s) + b = log of the averaged exp(diff / tau_old) plus the tau_old it was
+        # measured at. When tau changes, L is converted to the new tau, so the memory never goes stale.
+        self.tau_consistent = tau_consistent
+        if tau_consistent:
+            self.L_I = torch.zeros(N, device=device)
+            self.L_T = torch.zeros(N, device=device)
+            self.tau_I = torch.full((N,), float(temperature), device=device)
+            self.tau_T = torch.full((N,), float(temperature), device=device)
 
     def _flag(self, intra_sim, mask_neg, dim):
         """Flag negatives whose intra-modal similarity >= threshold, keeping at most fn_topk per anchor.
@@ -246,37 +257,43 @@ class SogCLR_FN_Loss(nn.Module):
         image_diffs_d_temps = (image_diffs / self.temperature).detach()
         text_diffs_d_temps = (text_diffs / self.temperature).detach()
 
-        # running max b, only to keep exp() from overflowing (same as SogCLR)
-        old_b_I = self.b_I[image_ids]
-        new_b_I = torch.max(image_diffs_d_temps, old_b_I[:, None].tile(1, batch_size))
-        self.b_I[image_ids] = torch.max(new_b_I, dim=1)[0]
-
-        old_b_T = self.b_T[text_ids]
-        new_b_T = torch.max(text_diffs_d_temps, old_b_T[None, :].tile(batch_size, 1))
-        self.b_T[text_ids] = torch.max(new_b_T, dim=0)[0]
-
-        exp_image_diffs = torch.exp(image_diffs_d_temps - self.b_I[image_ids][:, None]) * m_I
-        exp_text_diffs = torch.exp(text_diffs_d_temps - self.b_T[text_ids][None, :]) * m_T
-
-        # batch estimate g, averaged over the *effective* negatives
-        g_I = torch.sum(exp_image_diffs, dim=1, keepdim=True) / n_I
-        g_T = torch.sum(exp_text_diffs, dim=0, keepdim=True) / n_T
-
-        # moving average s = (1 - gamma) * s_old + gamma * g  (rescaled when b changes)
-        if epoch == 0:
-            s_I = g_I
-            s_T = g_T
+        if self.tau_consistent:
+            exp_image_diffs, s_I, g_I = self._tc_update(image_diffs_d_temps, m_I, n_I, image_ids, epoch, 1)
+            exp_text_diffs, s_T, g_T = self._tc_update(text_diffs_d_temps, m_T, n_T, text_ids, epoch, 0)
         else:
-            s_I = (1.0 - self.gamma) * self.s_I[image_ids] * torch.exp(old_b_I - self.b_I[image_ids]) + self.gamma * g_I.squeeze()
-            s_T = (1.0 - self.gamma) * self.s_T[text_ids] * torch.exp(old_b_T - self.b_T[text_ids]) + self.gamma * g_T.squeeze()
-            s_I = s_I.reshape(g_I.shape)
-            s_T = s_T.reshape(g_T.shape)
+            # running max b, only to keep exp() from overflowing (same as SogCLR)
+            old_b_I = self.b_I[image_ids]
+            new_b_I = torch.max(image_diffs_d_temps, old_b_I[:, None].tile(1, batch_size))
+            self.b_I[image_ids] = torch.max(new_b_I, dim=1)[0]
 
-        self.s_I[image_ids] = s_I.squeeze()
-        self.s_T[text_ids] = s_T.squeeze()
+            old_b_T = self.b_T[text_ids]
+            new_b_T = torch.max(text_diffs_d_temps, old_b_T[None, :].tile(batch_size, 1))
+            self.b_T[text_ids] = torch.max(new_b_T, dim=0)[0]
+
+            exp_image_diffs = torch.exp(image_diffs_d_temps - self.b_I[image_ids][:, None]) * m_I
+            exp_text_diffs = torch.exp(text_diffs_d_temps - self.b_T[text_ids][None, :]) * m_T
+
+            # batch estimate g, averaged over the *effective* negatives
+            g_I = torch.sum(exp_image_diffs, dim=1, keepdim=True) / n_I
+            g_T = torch.sum(exp_text_diffs, dim=0, keepdim=True) / n_T
+
+            # moving average s = (1 - gamma) * s_old + gamma * g  (rescaled when b changes)
+            if epoch == 0:
+                s_I = g_I
+                s_T = g_T
+            else:
+                s_I = (1.0 - self.gamma) * self.s_I[image_ids] * torch.exp(old_b_I - self.b_I[image_ids]) + self.gamma * g_I.squeeze()
+                s_T = (1.0 - self.gamma) * self.s_T[text_ids] * torch.exp(old_b_T - self.b_T[text_ids]) + self.gamma * g_T.squeeze()
+                s_I = s_I.reshape(g_I.shape)
+                s_T = s_T.reshape(g_T.shape)
+
+            self.s_I[image_ids] = s_I.squeeze()
+            self.s_T[text_ids] = s_T.squeeze()
 
         weights_image = exp_image_diffs / (s_I + self.eps)
         weights_text = exp_text_diffs / (s_T + self.eps)
+        with torch.no_grad():
+            self.last_wmean = 0.5 * ((weights_image.sum() / m_I.sum()) + (weights_text.sum() / m_T.sum())).item()
 
         if torch.any(torch.isnan(weights_image)) or torch.any(torch.isnan(weights_text)):
             assert 0, "SogCLR_FN weights have nan."
@@ -287,6 +304,31 @@ class SogCLR_FN_Loss(nn.Module):
         total_loss = image_loss.mean() + text_loss.mean()
 
         return total_loss, 0.0, 0.0
+
+    @torch.no_grad()
+    def _tc_update(self, d_t, m, n_eff, ids, epoch, dim):
+        """tau-consistent moving average. d_t = diffs / tau (detached), anchors along `dim`.
+        Converts the stored log-estimate L from the tau it was measured at to the current tau with
+        log-sum-exp temperature scaling: (L + log n) * tau_old / tau_new - log n, exact when one negative
+        dominates the sum (the usual case at tau ~ 0.01). With constant tau it equals SogCLR exactly."""
+        L_store = self.L_I if dim == 1 else self.L_T
+        tau_store = self.tau_I if dim == 1 else self.tau_T
+        log_n = torch.log(n_eff.squeeze().clamp(min=1.0))
+        L_old = (L_store[ids] + log_n) * (tau_store[ids] / self.temperature) - log_n
+        row_max = d_t.masked_fill(m <= 0, float('-inf')).amax(dim=dim)
+        row_max = torch.where(torch.isfinite(row_max), row_max, torch.zeros_like(row_max))
+        b = torch.maximum(row_max, L_old) if epoch > 0 else row_max      # per-step max: never stale
+        b_b = b[:, None] if dim == 1 else b[None, :]
+        exp_d = torch.exp(d_t - b_b) * m
+        g = exp_d.sum(dim=dim, keepdim=True) / n_eff
+        if epoch == 0:
+            s = g
+        else:
+            s_old = torch.exp(L_old - b)
+            s = ((1.0 - self.gamma) * s_old + self.gamma * g.squeeze()).reshape(g.shape)
+        L_store[ids] = torch.log(s.squeeze() + 1e-30) + b
+        tau_store[ids] = self.temperature
+        return exp_d, s, g
 
 
 

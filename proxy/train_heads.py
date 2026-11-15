@@ -83,6 +83,7 @@ def main():
     ap.add_argument('--fn_alpha', type=float, default=0.0)
     ap.add_argument('--fn_start_epoch', type=int, default=5)
     ap.add_argument('--fn_topk', type=int, default=2)
+    ap.add_argument('--tau_consistent', action='store_true')
     ap.add_argument('--eval_every', type=int, default=5)
     ap.add_argument('--seed', type=int, default=0)
     ap.add_argument('--threads', type=int, default=0)
@@ -129,17 +130,20 @@ def main():
     if args.loss == 'clip':
         crit = CLIP_Loss(world_size=1, temperature=args.temp)
     elif args.loss == 'sogclr':
-        crit = SogCLR_Loss(N=n, gamma=args.gamma, temperature=args.temp, world_size=1, bsz=args.bs)
+        # SogCLR_FN_Loss with threshold > 1 is exactly SogCLR (unit-tested) and also logs the weight scale
+        crit = SogCLR_FN_Loss(N=n, gamma=args.gamma, temperature=args.temp, world_size=1, bsz=args.bs,
+                              fn_threshold=2.0, device='cpu', tau_consistent=args.tau_consistent)
     else:
         crit = SogCLR_FN_Loss(N=n, gamma=args.gamma, temperature=args.temp, world_size=1, bsz=args.bs,
                               fn_threshold=args.fn_threshold, fn_alpha=args.fn_alpha,
-                              fn_start_epoch=args.fn_start_epoch, fn_topk=args.fn_topk, device='cpu')
+                              fn_start_epoch=args.fn_start_epoch, fn_topk=args.fn_topk, device='cpu',
+                              tau_consistent=args.tau_consistent)
 
     curve, t0 = [], time.time()
     for epoch in range(args.epochs):
         img_head.train(); txt_head.train()
         perm = torch.randperm(n)
-        losses, fn_fracs = [], []
+        losses, fn_fracs, wmeans = [], [], []
         for s in range(steps_per_epoch):
             ids = perm[s * args.bs:(s + 1) * args.bs]
             if args.temp_sched != 'none':
@@ -157,9 +161,12 @@ def main():
             losses.append(loss.item())
             if args.loss == 'sogclr_fn':
                 fn_fracs.append(crit.last_fn_frac)
+            if hasattr(crit, 'last_wmean'):
+                wmeans.append(crit.last_wmean)
         rec = {'epoch': epoch + 1, 'loss': float(np.mean(losses)),
                'fn_frac': float(np.mean(fn_fracs)) if fn_fracs else None,
-               'tau': float(getattr(crit, 'temperature', args.temp))}
+               'tau': float(getattr(crit, 'temperature', args.temp)),
+               'wmean': float(np.mean(wmeans)) if wmeans else None}
         if (epoch + 1) % args.eval_every == 0 or epoch + 1 == args.epochs:
             img_head.eval(); txt_head.eval()
             rec.update(coco_eval(img_head, txt_head, c_img, c_txt, txt2img, img2txt))

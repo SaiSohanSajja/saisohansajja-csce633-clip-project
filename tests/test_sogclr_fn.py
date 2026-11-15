@@ -139,6 +139,52 @@ def test_temperature_schedule():
     print(f"PASS  cosine tau schedule: epoch 0 -> {f(0):.3f}, 2.5 -> {f(2.5):.3f}, 5 -> {f(5):.3f}, 10 -> {f(10):.3f}")
 
 
+def _feats(N=512, D=32, seed=0):
+    g = torch.Generator().manual_seed(seed)
+    X = F.normalize(torch.randn(N, D, generator=g), dim=-1)
+    T = F.normalize(X + 0.8 * torch.randn(N, D, generator=g), dim=-1)
+    return X, T
+
+
+def test_tau_consistent_equals_sogclr_at_constant_tau():
+    N, B = 512, 64
+    X, T = _feats(N)
+    ref = SogCLR_Loss(N=N, gamma=0.8, temperature=0.01, world_size=1, bsz=B)
+    tc = SogCLR_FN_Loss(N=N, gamma=0.8, temperature=0.01, bsz=B, fn_threshold=2.0, device='cpu', tau_consistent=True)
+    ref.eps = tc.eps = 1e-30   # SogCLR's eps=1e-8 floors tiny s values; remove it to compare the math exactly
+    worst = 0.0
+    torch.manual_seed(1)
+    for ep in range(3):
+        perm = torch.randperm(N)
+        for k in range(N // B):
+            ids = perm[k * B:(k + 1) * B]
+            xa = X[ids].clone().requires_grad_(); xb = X[ids].clone().requires_grad_()
+            la = ref(xa, T[ids], ids, ids, ep)[0]; ga = torch.autograd.grad(la, xa)[0]
+            lb = tc(xb, T[ids], ids, ids, ep)[0]; gb = torch.autograd.grad(lb, xb)[0]
+            worst = max(worst, (la - lb).abs().item(), (ga - gb).abs().max().item())
+    assert worst < 1e-5, worst
+    print(f"PASS  tau-consistent SogCLR equals SogCLR when tau is constant (max diff {worst:.1e})")
+
+
+def test_tau_consistent_keeps_weight_scale_after_tau_jump():
+    N, B = 512, 64
+    X, T = _feats(N)
+    res = {}
+    for tc in (False, True):
+        loss_fn = SogCLR_FN_Loss(N=N, gamma=0.8, temperature=0.01, bsz=B, fn_threshold=2.0, device='cpu', tau_consistent=tc)
+        torch.manual_seed(2)
+        for ep in range(5):
+            loss_fn.temperature = 0.01 if ep < 3 else 0.05
+            perm, w = torch.randperm(N), []
+            for k in range(N // B):
+                ids = perm[k * B:(k + 1) * B]
+                loss_fn(X[ids], T[ids], ids, ids, ep)
+                w.append(loss_fn.last_wmean)
+        res[tc] = sum(w) / len(w)
+    assert res[True] > 3 * res[False], res
+    print(f"PASS  after tau 0.01 -> 0.05, mean negative weight: stale SogCLR {res[False]:.2f}, tau-consistent {res[True]:.2f}")
+
+
 if __name__ == '__main__':
     test_reduces_to_sogclr_when_off()
     test_reduces_to_sogclr_when_alpha_one()
@@ -147,4 +193,6 @@ if __name__ == '__main__':
     test_topk_cap_prevents_collapse()
     test_amp_half_inputs()
     test_temperature_schedule()
+    test_tau_consistent_equals_sogclr_at_constant_tau()
+    test_tau_consistent_keeps_weight_scale_after_tau_jump()
     print("All tests passed.")

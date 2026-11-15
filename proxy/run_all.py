@@ -16,6 +16,9 @@ CONFIGS = {
     'sogclr_tcos':     ['--loss', 'sogclr', '--temp_sched', 'cosine'],
     'sogclr_fn_tcos':  ['--loss', 'sogclr_fn', '--fn_threshold', 'FN_T', '--fn_alpha', '0.0', '--temp_sched', 'cosine'],
     'clip_tcos':       ['--loss', 'clip', '--temp_sched', 'cosine'],
+    # novelty 3: tau-consistent SogCLR memory (fixes stale running max under a tau schedule)
+    'sogclr_tcos_tc':  ['--loss', 'sogclr', '--temp_sched', 'cosine', '--tau_consistent'],
+    'sogclr_fn_tcos_tc': ['--loss', 'sogclr_fn', '--fn_threshold', 'FN_T', '--fn_alpha', '0.0', '--temp_sched', 'cosine', '--tau_consistent'],
 }
 
 

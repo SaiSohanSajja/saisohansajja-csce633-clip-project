@@ -40,6 +40,7 @@ class CLIP(nn.Module):
                  fn_alpha = 0.0,
                  fn_start_epoch = 5,
                  fn_topk = 2,
+                 tau_consistent = False,
                  ):
         super().__init__()
 
@@ -85,6 +86,11 @@ class CLIP(nn.Module):
         elif self.ita_type == 'vicreg':
             self.criterion = VICReg_Loss(world_size=world_size, dim_size=embed_dim, sim_coeff=vicreg_sim_coeff, std_coeff=vicreg_std_coeff)
 
+        elif self.ita_type == 'sogclr' and tau_consistent:
+            # novelty: tau-consistent SogCLR (plain SogCLR math, memory kept valid when tau changes)
+            self.criterion = SogCLR_FN_Loss(world_size=world_size, gamma=sogclr_gamma, temperature=self.temp, bsz=bsz,
+                                            fn_threshold=2.0, tau_consistent=True)
+
         elif self.ita_type == 'sogclr':
             # self.criterion = SogCLR_Loss(world_size=world_size, gamma=sogclr_gamma, temperature=self.temp, bsz=bsz, enable_surrogate=enable_surrogate, 
             #                              surrogate_c=surrogate_c, lamda_rho=lamda_rho, lamda_init=lamda_init)
@@ -94,7 +100,7 @@ class CLIP(nn.Module):
             # novelty: SogCLR with false-negative-aware weighting
             self.criterion = SogCLR_FN_Loss(world_size=world_size, gamma=sogclr_gamma, temperature=self.temp, bsz=bsz,
                                             fn_threshold=fn_threshold, fn_alpha=fn_alpha, fn_start_epoch=fn_start_epoch,
-                                            fn_topk=fn_topk)
+                                            fn_topk=fn_topk, tau_consistent=tau_consistent)
 
         # elif self.ita_type == 'sogclr_dro':
         #     self.criterion = SogCLR_DRO_Loss(world_size=world_size, gamma=sogclr_gamma, rho_init=rho_init, tau_init=tau_init, bsz=bsz,
