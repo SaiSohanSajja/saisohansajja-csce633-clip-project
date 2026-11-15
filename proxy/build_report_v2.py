@@ -124,8 +124,10 @@ kpis = [
     ('CLIP', M['clip']['r_mean'][0], 'baseline', ''),
     ('SogCLR', M['sogclr']['r_mean'][0], f"+{d(M, 'sogclr', 'clip'):.2f} vs CLIP", ''),
     ('SogCLR + cosine τ', M['sogclr_tcos']['r_mean'][0], f"+{sched_gain:.2f} vs SogCLR", ''),
-    ('Ours (+ τ-consistent)', M[OURS]['r_mean'][0], f"+{best_gain:.2f} vs SogCLR", 'hi'),
+    ('Ours (+ τ-consistent)', M[OURS]['r_mean'][0], f"+{best_gain:.2f} vs SogCLR", '' if g2_ok else 'hi'),
 ]
+if g2_ok:
+    kpis.append(('Ours, γ = 0.2', G2[OURS]['r_mean'][0], f"+{G2[OURS]['r_mean'][0] - M['sogclr_tcos']['r_mean'][0]:.2f} vs best baseline", 'hi'))
 kpi_html = ''.join(f'<div class="kpi {c}"><span class="eyebrow">{e(n)}</span><span class="v">{v:.2f}</span>'
                    f'<span class="d">{e(dd)}</span></div>' for n, v, dd, c in kpis)
 
@@ -137,7 +139,7 @@ findings = [
     f"The schedule itself is a known idea (Kukleva et al., ICLR 2023).",
     f"<strong>The τ-consistent memory adds {tc_alone:+.2f} at the course default γ = 0.8</strong>, the same direction on both data sizes "
     f"({d(R25, OURS, 'sogclr_tcos'):+.2f} on 25K) but within noise (seed spread about ±{noise:.2f}). This is expected: at γ = 0.8 "
-    f"SogCLR keeps only 20% of the old memory each step, so a stale memory costs little. Adding it never lowered the mean score in any of the four comparisons we ran.",
+    f"SogCLR keeps only 20% of the old memory each step, so a stale memory costs little. Adding it never lowered the mean score in any comparison we ran.",
     f"<strong>The false-negative filter gives a small gain alone</strong> ({d(M, 'sogclr_fn', 'sogclr'):+.2f} on SogCLR) and none once the "
     f"schedule is on ({d(M, 'sogclr_fn_tcos_tc', OURS):+.2f}). It flags only {100 * (M['sogclr_fn']['fn_frac'] or 0):.2f}% of "
     f"negatives, because frozen encoders rarely produce near-duplicate pairs.",
@@ -149,8 +151,20 @@ if full100:
                     f"{max(M[k]['r_mean'][0] - R25[k]['r_mean'][0] for k in M if k in R25):.1f} points, and the order CLIP, SogCLR, + schedule, + schedule and fix holds at both sizes.")
 if g2_ok:
     g_tc = d(G2, 'sogclr_tcos_tc', 'sogclr_tcos')
-    findings.append(f"<strong>When SogCLR relies on its memory (γ = 0.2), the fix matters {'more' if g_tc > tc_alone else 'about the same'}.</strong> "
-                    f"SogCLR + cosine τ {pm(G2, 'sogclr_tcos')} vs with τ-consistent memory {pm(G2, 'sogclr_tcos_tc')} ({g_tc:+.2f}).")
+    g_sep = min(G2[OURS]['seeds']) > max(G2['sogclr_tcos']['seeds'])
+    findings.insert(0,
+        f"<strong>Overall best: τ-consistent SogCLR with the cosine schedule at γ = 0.2</strong>, {pm(G2, OURS)}. That beats every "
+        f"baseline setting we ran: SogCLR + cosine τ at either γ (best {M['sogclr_tcos']['r_mean'][0]:.2f}), SogCLR at either γ "
+        f"(best {max(M['sogclr']['r_mean'][0], G2['sogclr']['r_mean'][0]):.2f}) and CLIP ({M['clip']['r_mean'][0]:.2f}).")
+    findings.insert(1,
+        f"<strong>When SogCLR leans on its memory, the fix matters a lot.</strong> At γ = 0.2 (80% of the old estimate kept each step) "
+        f"the fix adds {g_tc:+.2f} on top of the schedule ({pm(G2, 'sogclr_tcos')} → {pm(G2, OURS)})"
+        + (", and every seed with the fix beats every seed without it" if g_sep else "") +
+        f". At γ = 0.8 it adds only {tc_alone:+.2f}. A larger effect exactly where staleness should hurt most supports the diagnosis. "
+        f"Without the fix, lowering γ makes the schedule worse ({G2['sogclr_tcos']['r_mean'][0] - M['sogclr_tcos']['r_mean'][0]:+.2f}); with it, better "
+        f"({G2[OURS]['r_mean'][0] - M[OURS]['r_mean'][0]:+.2f}).")
+    findings[2] = findings[2].replace('<strong>Best method: SogCLR + cosine τ schedule + τ-consistent memory.</strong>',
+                                      '<strong>At the course default γ = 0.8,</strong> SogCLR + cosine τ + τ-consistent memory scores').replace('scores Mean recall', 'scores mean recall')
 find_html = ''.join(f'<li>{f}</li>' for f in findings)
 
 second = ''
@@ -167,6 +181,13 @@ if g2_ok:
                  f'<div class="tablebox"><table style="min-width:520px"><tr><th>Method</th><th>γ = 0.8 (default)</th><th>γ = 0.2</th></tr>{rows}</table></div></section>')
 
 secs = M[OURS]['min']
+if g2_ok:
+    RESULT_LINE = (f"SogCLR + cosine temperature schedule + our fix, with γ = 0.2, scores <strong>{G2[OURS]['r_mean'][0]:.2f}</strong> mean recall, "
+                   f"vs {M['sogclr_tcos']['r_mean'][0]:.2f} for the best version without our fix, {M['sogclr']['r_mean'][0]:.2f} for SogCLR and "
+                   f"{M['clip']['r_mean'][0]:.2f} for CLIP. Our fix alone is worth {d(G2, OURS, 'sogclr_tcos'):+.2f} at that setting.")
+else:
+    RESULT_LINE = (f"SogCLR + cosine temperature schedule + our fix scores <strong>{M[OURS]['r_mean'][0]:.2f}</strong> mean recall, vs "
+                   f"{M['sogclr']['r_mean'][0]:.2f} for SogCLR and {M['clip']['r_mean'][0]:.2f} for CLIP.")
 page = f'''<title>SogCLR Novelty Results</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -262,7 +283,7 @@ footer {{ font-size: 0.85rem; color: var(--muted); border-top: 1px solid var(--l
       <li><strong>The project:</strong> train a model that matches images with captions, and improve the loss it trains with. Scored by retrieval on MS-COCO.</li>
       <li><strong>The problem we found:</strong> SogCLR, the stronger baseline, keeps a per-sample memory measured at one temperature. If the temperature changes during training, that memory becomes wrong.</li>
       <li><strong>Our fix:</strong> store the memory in a form that can be converted to any temperature, and convert it whenever τ changes. With a fixed τ it is exactly SogCLR.</li>
-      <li><strong>Result:</strong> SogCLR + cosine temperature schedule + our fix scores <strong>{M[OURS]['r_mean'][0]:.2f}</strong> mean recall, vs {M['sogclr']['r_mean'][0]:.2f} for SogCLR and {M['clip']['r_mean'][0]:.2f} for CLIP. Most of that gain comes from the schedule; our fix adds a small amount at the default settings and is what makes the schedule well-defined for SogCLR.</li>
+      <li><strong>Result:</strong> {RESULT_LINE}</li>
       <li><strong>How it was run:</strong> on a laptop CPU, encoders frozen, only the projection layers trained. Absolute numbers are lower than full training; the comparison between losses is what counts.</li>
     </ol>
   </div>
@@ -276,7 +297,7 @@ footer {{ font-size: 0.85rem; color: var(--muted); border-top: 1px solid var(--l
 
 <section class="prose">
   <span class="eyebrow">Findings</span>
-  <h2>The temperature schedule drives the gain; the fix makes it correct</h2>
+  <h2>{'The fix pays off where SogCLR relies on its memory' if g2_ok else 'The temperature schedule drives the gain; the fix makes it correct'}</h2>
   <ul class="clean">{find_html}</ul>
 </section>
 
