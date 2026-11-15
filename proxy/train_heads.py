@@ -22,7 +22,7 @@ import torch.nn.functional as F
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'bimodal_exps'))
 torch.Tensor.cuda = lambda self, *a, **k: self          # original SogCLR_Loss hard-codes .cuda()
-from models.losses import CLIP_Loss, SogCLR_Loss, SogCLR_FN_Loss  # noqa: E402
+from models.losses import CLIP_Loss, SogCLR_Loss, SogCLR_FN_Loss, iSogCLR_TC_Loss  # noqa: E402
 
 
 def scheduled_temperature(args, progress):
@@ -63,7 +63,7 @@ def coco_eval(img_head, txt_head, img, txt, txt2img, img2txt):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--feat_dir', required=True)
-    ap.add_argument('--loss', choices=['clip', 'sogclr', 'sogclr_fn'], required=True)
+    ap.add_argument('--loss', choices=['clip', 'sogclr', 'sogclr_fn', 'isogclr'], required=True)
     ap.add_argument('--n_train', type=int, default=0)
     ap.add_argument('--img_tag', default='', help='feature file suffix, e.g. _r50')
     ap.add_argument('--txt_tag', default='', help='feature file suffix, e.g. _mean')
@@ -84,6 +84,9 @@ def main():
     ap.add_argument('--fn_start_epoch', type=int, default=5)
     ap.add_argument('--fn_topk', type=int, default=2)
     ap.add_argument('--tau_consistent', action='store_true')
+    ap.add_argument('--eta', type=float, default=1e-5, help='isogclr: temperature step size')
+    ap.add_argument('--rho', type=float, default=8.0, help='isogclr: DRO radius')
+    ap.add_argument('--shared_tau', action='store_true', help='isogclr: one learned temperature for all samples')
     ap.add_argument('--eval_every', type=int, default=5)
     ap.add_argument('--seed', type=int, default=0)
     ap.add_argument('--threads', type=int, default=0)
@@ -129,6 +132,9 @@ def main():
 
     if args.loss == 'clip':
         crit = CLIP_Loss(world_size=1, temperature=args.temp)
+    elif args.loss == 'isogclr':
+        crit = iSogCLR_TC_Loss(N=n, gamma=args.gamma, tau_init=args.temp, bsz=args.bs, rho=args.rho, eta=args.eta,
+                               shared_tau=args.shared_tau, tau_consistent=args.tau_consistent, device='cpu')
     elif args.loss == 'sogclr':
         # SogCLR_FN_Loss with threshold > 1 is exactly SogCLR (unit-tested) and also logs the weight scale
         crit = SogCLR_FN_Loss(N=n, gamma=args.gamma, temperature=args.temp, world_size=1, bsz=args.bs,
@@ -165,7 +171,7 @@ def main():
                 wmeans.append(crit.last_wmean)
         rec = {'epoch': epoch + 1, 'loss': float(np.mean(losses)),
                'fn_frac': float(np.mean(fn_fracs)) if fn_fracs else None,
-               'tau': float(getattr(crit, 'temperature', args.temp)),
+               'tau': float(getattr(crit, 'last_tau', getattr(crit, 'temperature', args.temp))),
                'wmean': float(np.mean(wmeans)) if wmeans else None}
         if (epoch + 1) % args.eval_every == 0 or epoch + 1 == args.epochs:
             img_head.eval(); txt_head.eval()

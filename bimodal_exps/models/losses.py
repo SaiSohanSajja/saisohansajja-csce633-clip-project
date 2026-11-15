@@ -889,3 +889,110 @@ class onlineCLR_Loss(nn.Module):
 
 
 
+
+
+class iSogCLR_TC_Loss(nn.Module):
+    """
+    iSogCLR (learned temperatures) with an optional tau-consistent memory (our novelty, see SogCLR_FN_Loss).
+
+    iSogCLR learns a temperature per sample (or one shared temperature with shared_tau=True) by descending
+        tau * (log mean_j exp(d_ij / tau) + rho)
+    Its moving-average memory s_i is measured at tau_i, but tau_i changes after every visit, so plain iSogCLR
+    mixes estimates taken at different temperatures, and its monotone running max b goes stale. With
+    tau_consistent=True the memory is stored as L_i = log(s_i) + b_i together with the tau it was measured at,
+    and converted to the current tau on read: (L + log n) * tau_old / tau_new - log n.
+    The tau update rule follows iSogCLR_New_Loss (moving-average gradient u, clipped, step eta, clamp to range).
+    """
+    def __init__(self, N=2900000, gamma=0.8, tau_init=0.01, bsz=128, rho=8.0, eta=1e-5, beta_u=0.5,
+                 grad_clip=5.0, tau_min=0.005, tau_max=0.05, shared_tau=False, tau_consistent=False,
+                 world_size=1, device=None):
+        super(iSogCLR_TC_Loss, self).__init__()
+        if device is None:
+            device = 'cuda' if torch.cuda.is_available() else 'cpu'
+        self.world_size = world_size
+        self.gamma, self.rho, self.eta, self.beta_u, self.grad_clip = gamma, rho, eta, beta_u, grad_clip
+        self.tau_min, self.tau_max = tau_min, tau_max
+        self.shared_tau, self.tau_consistent = shared_tau, tau_consistent
+        self.mask_neg = (1.0 - torch.eye(bsz)).to(device)
+        n_tau = 1 if shared_tau else N
+        self.tau_I = torch.full((n_tau,), float(tau_init), device=device)
+        self.tau_T = torch.full((n_tau,), float(tau_init), device=device)
+        self.u_I = torch.zeros(n_tau, device=device)
+        self.u_T = torch.zeros(n_tau, device=device)
+        self.s_I = torch.zeros(N, device=device)      # plain mode: s relative to b
+        self.s_T = torch.zeros(N, device=device)
+        self.b_I = torch.zeros(N, device=device)
+        self.b_T = torch.zeros(N, device=device)
+        self.L_I = torch.zeros(N, device=device)      # tau-consistent mode: log(mean exp(d / tau_mem))
+        self.L_T = torch.zeros(N, device=device)
+        self.m_I = torch.full((N,), float(tau_init), device=device)   # tau the memory was measured at
+        self.m_T = torch.full((N,), float(tau_init), device=device)
+        self.eps = 1e-14
+        self.last_tau = float(tau_init)
+
+    def _taus(self, ids, which):
+        t = self.tau_I if which == 'I' else self.tau_T
+        return t.expand(len(ids)) if self.shared_tau else t[ids]
+
+    @torch.no_grad()
+    def _memory(self, d_t, ids, tau, epoch, dim, which):
+        """Returns exp(d_t - b) (masked), the moving average s (same scale) and b. d_t = diffs / tau, anchors along dim."""
+        mask = self.mask_neg[:d_t.shape[0], :d_t.shape[0]]
+        n = mask.sum(dim=dim)
+        bcast = (lambda v: v[:, None]) if dim == 1 else (lambda v: v[None, :])
+        if self.tau_consistent:
+            L, M = (self.L_I, self.m_I) if which == 'I' else (self.L_T, self.m_T)
+            L_old = (L[ids] + torch.log(n)) * (M[ids] / tau) - torch.log(n)
+            row_max = d_t.masked_fill(mask <= 0, float('-inf')).amax(dim=dim)
+            b = torch.maximum(row_max, L_old) if epoch > 0 else row_max
+            e = torch.exp(d_t - bcast(b)) * mask
+            g = e.sum(dim=dim) / n
+            s = g if epoch == 0 else (1 - self.gamma) * torch.exp(L_old - b) + self.gamma * g
+            L[ids] = torch.log(s.clamp(min=1e-30)) + b
+            M[ids] = tau
+        else:
+            S, B = (self.s_I, self.b_I) if which == 'I' else (self.s_T, self.b_T)
+            old_b = B[ids]
+            b = torch.maximum(d_t.masked_fill(mask <= 0, float('-inf')).amax(dim=dim), old_b)
+            B[ids] = b
+            e = torch.exp(d_t - bcast(b)) * mask
+            g = e.sum(dim=dim) / n
+            s = g if epoch == 0 else (1 - self.gamma) * S[ids] * torch.exp(old_b - b) + self.gamma * g
+            S[ids] = s
+        return e, bcast(s), bcast(b), bcast(n)
+
+    def forward(self, image_features, text_features, image_ids, text_ids, epoch):
+        if self.world_size > 1:
+            image_features = torch.cat(GatherLayer.apply(image_features), dim=0)
+            text_features = torch.cat(GatherLayer.apply(text_features), dim=0)
+        image_features, text_features = image_features.float(), text_features.float()
+        sim = image_features @ text_features.t()
+        diag = torch.diagonal(sim)
+        image_diffs = sim - diag[:, None]
+        text_diffs = sim - diag[None, :]
+        tau_i = self._taus(image_ids, 'I')
+        tau_t = self._taus(text_ids, 'T')
+        d_I = (image_diffs / tau_i[:, None]).detach()
+        d_T = (text_diffs / tau_t[None, :]).detach()
+
+        e_I, s_I, b_I, n_I = self._memory(d_I, image_ids, tau_i, epoch, 1, 'I')
+        e_T, s_T, b_T, n_T = self._memory(d_T, text_ids, tau_t, epoch, 0, 'T')
+        w_I = e_I / s_I.clamp(min=self.eps)
+        w_T = e_T / s_T.clamp(min=self.eps)
+        loss = (torch.sum(w_I * image_diffs, dim=1, keepdim=True) / n_I).mean() + \
+               (torch.sum(w_T * text_diffs, dim=0, keepdim=True) / n_T).mean()
+
+        with torch.no_grad():   # d/dtau of tau * (log mean exp(d / tau) + rho), with the memory as the estimate
+            gw_I = (torch.log(s_I.clamp(min=self.eps)) + b_I + self.rho - torch.sum(w_I * d_I, dim=1, keepdim=True) / n_I).squeeze(1)
+            gw_T = (torch.log(s_T.clamp(min=self.eps)) + b_T + self.rho - torch.sum(w_T * d_T, dim=0, keepdim=True) / n_T).squeeze(0)
+            gw_I = gw_I.clamp(-self.grad_clip, self.grad_clip)
+            gw_T = gw_T.clamp(-self.grad_clip, self.grad_clip)
+            for tau, u, gw, ids in ((self.tau_I, self.u_I, gw_I, image_ids), (self.tau_T, self.u_T, gw_T, text_ids)):
+                if self.shared_tau:
+                    u.mul_(1 - self.beta_u).add_(self.beta_u * gw.mean())
+                    tau.sub_(self.eta * u).clamp_(self.tau_min, self.tau_max)
+                else:
+                    u[ids] = (1 - self.beta_u) * u[ids] + self.beta_u * gw
+                    tau[ids] = (tau[ids] - self.eta * u[ids]).clamp(self.tau_min, self.tau_max)
+            self.last_tau = 0.5 * (tau_i.mean() + tau_t.mean()).item()
+        return loss, 0.0, 0.0
