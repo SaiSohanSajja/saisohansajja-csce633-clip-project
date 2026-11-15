@@ -159,6 +159,137 @@ class SogCLR_Loss(nn.Module):
 
 
 
+class SogCLR_FN_Loss(nn.Module):
+    """
+    SogCLR with false-negative-aware negative weighting (our novelty).
+
+    Idea: web captions are noisy, so a batch often holds a "negative" that actually matches
+    the anchor. For image anchor i, the negative caption t_j is flagged as a likely false
+    negative if it is very similar to i's own caption t_i (text-text cosine >= fn_threshold).
+    For text anchor j, the negative image x_i is flagged if x_i is very similar to x_j
+    (image-image cosine). Flagged negatives get weight fn_alpha (0 = drop, 0.5 = half weight).
+
+    Key difference from simply masking the loss: the weights are applied inside SogCLR's
+    moving-average estimate s as well, so likely false negatives do not inflate the running
+    denominator that every later step reuses.
+
+    Flagging starts at fn_start_epoch, because early embeddings are not yet meaningful.
+    Safety cap: each anchor flags at most fn_topk negatives (its most similar ones), so a
+    collapsed embedding space can never mask out every negative (fn_topk <= 0 disables the cap).
+    With fn_threshold > 1 (cosine never exceeds 1) this reduces exactly to SogCLR_Loss.
+    """
+    def __init__(self, N=2900000, gamma=0.8, temperature=0.01, world_size=1, bsz=128,
+                 fn_threshold=0.9, fn_alpha=0.0, fn_start_epoch=5, fn_topk=2, device=None):
+        super(SogCLR_FN_Loss, self).__init__()
+        if device is None:
+            device = 'cuda' if torch.cuda.is_available() else 'cpu'
+        self.world_size = world_size
+        self.s_I = torch.zeros(N, device=device)
+        self.s_T = torch.zeros(N, device=device)
+        self.b_I = torch.zeros(N, device=device)
+        self.b_T = torch.zeros(N, device=device)
+        self.gamma = gamma
+        self.temperature = temperature
+        self.eps = 1e-8
+        self.mask_neg = (1.0 - torch.eye(bsz)).to(device)
+        self.fn_threshold = fn_threshold
+        self.fn_alpha = fn_alpha
+        self.fn_start_epoch = fn_start_epoch
+        self.fn_topk = fn_topk
+        self.last_fn_frac = 0.0  # fraction of negatives flagged in the last batch (for logging)
+
+    def _flag(self, intra_sim, mask_neg, dim):
+        """Flag negatives whose intra-modal similarity >= threshold, keeping at most fn_topk per anchor.
+        dim=1: anchors are rows. dim=0: anchors are columns."""
+        flags = (intra_sim >= self.fn_threshold) & mask_neg.bool()
+        k = min(self.fn_topk, intra_sim.shape[0] - 1)
+        if k > 0:
+            scores = intra_sim.masked_fill(~mask_neg.bool(), float('-inf'))
+            top = torch.zeros_like(flags)
+            top.scatter_(dim, scores.topk(k, dim=dim).indices, True)
+            flags = flags & top
+        return flags
+
+    def forward(self, image_features, text_features, image_ids, text_ids, epoch):
+        if self.world_size > 1:
+            image_features = torch.cat(GatherLayer.apply(image_features), dim=0)
+            text_features = torch.cat(GatherLayer.apply(text_features), dim=0)
+
+        # work in float32 even under AMP: sim / 0.01 goes up to 100 before exp
+        image_features = image_features.float()
+        text_features = text_features.float()
+
+        sim = image_features @ text_features.t()      # sim[i, j] = <x_i, t_j>
+        diag_sim = torch.diagonal(sim)
+        batch_size = sim.shape[0]
+        mask_neg = self.mask_neg[:batch_size, :batch_size]
+
+        image_diffs = sim - diag_sim[:, None]         # row i: image anchor i vs captions j
+        text_diffs = sim - diag_sim[None, :]          # col j: caption anchor j vs images i
+
+        # ---- false-negative weights (no gradient flows through the mask) ----
+        with torch.no_grad():
+            m_I = mask_neg.clone()   # weights for image anchors, indexed [i, j]
+            m_T = mask_neg.clone()   # weights for text anchors, indexed [i, j] (column = anchor)
+            self.last_fn_frac = 0.0
+            if epoch >= self.fn_start_epoch and self.fn_threshold <= 1.0:
+                tt = text_features @ text_features.t()    # caption-caption similarity
+                ii = image_features @ image_features.t()  # image-image similarity
+                fn_I = self._flag(tt, mask_neg, dim=1)   # image anchor i = row
+                fn_T = self._flag(ii, mask_neg, dim=0)   # text anchor j = column
+                m_I[fn_I] = self.fn_alpha
+                m_T[fn_T] = self.fn_alpha
+                self.last_fn_frac = (fn_I.sum() + fn_T.sum()).item() / (2.0 * batch_size * (batch_size - 1))
+            n_I = m_I.sum(dim=1, keepdim=True).clamp(min=1.0)   # effective number of negatives
+            n_T = m_T.sum(dim=0, keepdim=True).clamp(min=1.0)
+
+        image_diffs_d_temps = (image_diffs / self.temperature).detach()
+        text_diffs_d_temps = (text_diffs / self.temperature).detach()
+
+        # running max b, only to keep exp() from overflowing (same as SogCLR)
+        old_b_I = self.b_I[image_ids]
+        new_b_I = torch.max(image_diffs_d_temps, old_b_I[:, None].tile(1, batch_size))
+        self.b_I[image_ids] = torch.max(new_b_I, dim=1)[0]
+
+        old_b_T = self.b_T[text_ids]
+        new_b_T = torch.max(text_diffs_d_temps, old_b_T[None, :].tile(batch_size, 1))
+        self.b_T[text_ids] = torch.max(new_b_T, dim=0)[0]
+
+        exp_image_diffs = torch.exp(image_diffs_d_temps - self.b_I[image_ids][:, None]) * m_I
+        exp_text_diffs = torch.exp(text_diffs_d_temps - self.b_T[text_ids][None, :]) * m_T
+
+        # batch estimate g, averaged over the *effective* negatives
+        g_I = torch.sum(exp_image_diffs, dim=1, keepdim=True) / n_I
+        g_T = torch.sum(exp_text_diffs, dim=0, keepdim=True) / n_T
+
+        # moving average s = (1 - gamma) * s_old + gamma * g  (rescaled when b changes)
+        if epoch == 0:
+            s_I = g_I
+            s_T = g_T
+        else:
+            s_I = (1.0 - self.gamma) * self.s_I[image_ids] * torch.exp(old_b_I - self.b_I[image_ids]) + self.gamma * g_I.squeeze()
+            s_T = (1.0 - self.gamma) * self.s_T[text_ids] * torch.exp(old_b_T - self.b_T[text_ids]) + self.gamma * g_T.squeeze()
+            s_I = s_I.reshape(g_I.shape)
+            s_T = s_T.reshape(g_T.shape)
+
+        self.s_I[image_ids] = s_I.squeeze()
+        self.s_T[text_ids] = s_T.squeeze()
+
+        weights_image = exp_image_diffs / (s_I + self.eps)
+        weights_text = exp_text_diffs / (s_T + self.eps)
+
+        if torch.any(torch.isnan(weights_image)) or torch.any(torch.isnan(weights_text)):
+            assert 0, "SogCLR_FN weights have nan."
+
+        image_loss = torch.sum(weights_image * image_diffs, dim=1, keepdim=True) / n_I
+        text_loss = torch.sum(weights_text * text_diffs, dim=0, keepdim=True) / n_T
+
+        total_loss = image_loss.mean() + text_loss.mean()
+
+        return total_loss, 0.0, 0.0
+
+
+
 # add some new features to iSogCLR
 class iSogCLR_New_Loss(nn.Module):
     def __init__(self, N=2900000, gamma=0.8, tau_init=0.01, world_size=8, bsz=128, rho_I=8.0, rho_T=8.0,

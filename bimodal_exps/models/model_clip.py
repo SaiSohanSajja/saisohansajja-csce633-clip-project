@@ -3,7 +3,7 @@ from functools import partial
 import timm
 from transformers import AutoModel, RobertaModel
 
-from models.losses import CLIP_Loss, CyCLIP_Loss, SogCLR_Loss, VICReg_Loss
+from models.losses import CLIP_Loss, CyCLIP_Loss, SogCLR_Loss, VICReg_Loss, SogCLR_FN_Loss
 from models.losses import iSogCLR_New_v2_Loss, iSogCLR_New_v1_Loss, onlineCLR_Loss, iSogCLR_New_Loss
 
 import torch
@@ -36,6 +36,10 @@ class CLIP(nn.Module):
                  use_temp_net = True,
                  alpha = 1.0,
                  distributed=True,
+                 fn_threshold = 0.9,
+                 fn_alpha = 0.0,
+                 fn_start_epoch = 5,
+                 fn_topk = 2,
                  ):
         super().__init__()
 
@@ -85,6 +89,12 @@ class CLIP(nn.Module):
             # self.criterion = SogCLR_Loss(world_size=world_size, gamma=sogclr_gamma, temperature=self.temp, bsz=bsz, enable_surrogate=enable_surrogate, 
             #                              surrogate_c=surrogate_c, lamda_rho=lamda_rho, lamda_init=lamda_init)
             self.criterion = SogCLR_Loss(world_size=world_size, gamma=sogclr_gamma, temperature=self.temp, bsz=bsz)
+
+        elif self.ita_type == 'sogclr_fn':
+            # novelty: SogCLR with false-negative-aware weighting
+            self.criterion = SogCLR_FN_Loss(world_size=world_size, gamma=sogclr_gamma, temperature=self.temp, bsz=bsz,
+                                            fn_threshold=fn_threshold, fn_alpha=fn_alpha, fn_start_epoch=fn_start_epoch,
+                                            fn_topk=fn_topk)
 
         # elif self.ita_type == 'sogclr_dro':
         #     self.criterion = SogCLR_DRO_Loss(world_size=world_size, gamma=sogclr_gamma, rho_init=rho_init, tau_init=tau_init, bsz=bsz,
@@ -156,7 +166,7 @@ class CLIP(nn.Module):
             info_dict['avg_image_tau'] = 0.0
             info_dict['avg_text_tau'] = 0.0
 
-        elif self.ita_type == 'sogclr':
+        elif self.ita_type in ['sogclr', 'sogclr_fn']:
             if self.distributed:
                 image_ids = concat_all_gather(idx)
                 text_ids = concat_all_gather(text_idx)
@@ -170,6 +180,8 @@ class CLIP(nn.Module):
             info_dict['avg_text_tau'] = avg_text_tau
             info_dict['avg_image_tau'] = avg_image_tau
             info_dict['lamda'] = 0.0
+            if self.ita_type == 'sogclr_fn':
+                info_dict['fn_frac'] = self.criterion.last_fn_frac
 
         elif self.ita_type in ['sogclr_dro', 'isogclr_new']:
             if self.distributed:

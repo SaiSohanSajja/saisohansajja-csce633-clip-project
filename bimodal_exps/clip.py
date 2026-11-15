@@ -5,6 +5,7 @@ warnings.warn = warn
 
 import pickle
 import argparse
+import math
 
 import os
 os.environ["TOKENIZERS_PARALLELISM"] = "true"
@@ -39,9 +40,22 @@ from zeroshot_transfer.classes import CIFAR10_CLASSES, CIFAR100_CLASSES, IMAGENE
 from tqdm import tqdm
 
 
+def scheduled_temperature(args, progress):
+    """
+    Temperature schedule (novelty option). progress = fractional epoch, e.g. 3.5.
+    cosine: tau oscillates between temp_max and temp_min with period temp_period epochs
+            (Kukleva et al., ICLR 2023). Starts at temp_max.
+    """
+    if args.temp_sched == 'cosine':
+        phase = 2.0 * math.pi * progress / args.temp_period
+        return args.temp_min + 0.5 * (args.temp_max - args.temp_min) * (1.0 + math.cos(phase))
+    return args.temp
+
+
 def train(model, data_loader, optimizer, tokenizer, epoch, max_epoch, warmup_steps, device, scheduler, grad_scaler, args):
     # train
     model.train()
+    criterion = getattr(model, 'module', model).criterion
     
     metric_logger = utils.MetricLogger(delimiter="  ")
     metric_logger.add_meter('lr', utils.SmoothedValue(window_size=1, fmt='{value:.6f}'))
@@ -74,6 +88,12 @@ def train(model, data_loader, optimizer, tokenizer, epoch, max_epoch, warmup_ste
         
         # set learning rate for temperature network
         optimizer.param_groups[2]["lr"] = optimizer.param_groups[0]["lr"] / 10.0
+
+        # temperature schedule (only for losses with a single global temperature)
+        if args.temp_sched != 'none':
+            cur_tau = scheduled_temperature(args, epoch + i / len(data_loader))
+            criterion.temperature = cur_tau
+            metric_logger.update(cur_tau=cur_tau)
 
         if grad_scaler is None:
             loss_ita, info_dict = model(image, text_input, idx=idx, text_idx=text_idx, epoch=epoch, max_epoch=max_epoch)
@@ -112,7 +132,9 @@ def train(model, data_loader, optimizer, tokenizer, epoch, max_epoch, warmup_ste
             metric_logger.update(weights_text_pos=0.0)
             metric_logger.update(v=info_dict['v'])
             metric_logger.update(lamda=info_dict['lamda'])
-        elif args.ita_type == 'sogclr':
+        elif args.ita_type in ['sogclr', 'sogclr_fn']:
+            if 'fn_frac' in info_dict:
+                metric_logger.update(fn_frac=info_dict['fn_frac'])
             metric_logger.update(avg_image_tau=info_dict['avg_image_tau'])
             metric_logger.update(avg_text_tau=info_dict['avg_text_tau'])
             metric_logger.update(weights_image_pos=0.0)
@@ -436,7 +458,9 @@ def main(args):
                   world_size=args.world_size, ita_type=args.ita_type, sogclr_gamma=args.sogclr_gamma, rho_I=args.rho_I, rho_T=args.rho_T, tau_init=args.tau_init,
                   eta_init=args.eta_init, beta_u=args.beta_u, temp=args.temp, learnable_temp=args.learnable_temp,
                   vicreg_sim_coeff=args.vicreg_sim_coeff, vicreg_std_coeff=args.vicreg_std_coeff, personalized_tau=args.personalized_tau, 
-                  use_temp_net=args.isogclr_temp_net, alpha=args.alpha, distributed=args.distributed)
+                  use_temp_net=args.isogclr_temp_net, alpha=args.alpha, distributed=args.distributed,
+                  fn_threshold=args.fn_threshold, fn_alpha=args.fn_alpha, fn_start_epoch=args.fn_start_epoch,
+                  fn_topk=args.fn_topk)
     model = model.to(device)
 
     if args.evaluate or args.ita_type == 'isogclr_denoise':
@@ -580,10 +604,12 @@ def main(args):
                 #     best = val_result_coco['r_mean']    
                 #     best_epoch = epoch
 
-                save_obj = {
-                    'model': model_without_ddp.state_dict()
-                }
-                torch.save(save_obj, os.path.join(args.output_dir, 'checkpoint_'+str(epoch+1)+'.pth'))
+                # each checkpoint is ~360 MB, so allow saving only every few epochs (always save the last)
+                if (epoch + 1) % args.save_every == 0 or epoch + 1 == max_epoch:
+                    save_obj = {
+                        'model': model_without_ddp.state_dict()
+                    }
+                    torch.save(save_obj, os.path.join(args.output_dir, 'checkpoint_'+str(epoch+1)+'.pth'))
                     
         if args.evaluate: 
             break
@@ -634,6 +660,7 @@ if __name__ == '__main__':
     parser.add_argument('--epochs', default=30, type=int)
     parser.add_argument('--warmup_epochs', default=5, type=int)
     parser.add_argument('--cooldown_epochs', default=0, type=int)
+    parser.add_argument('--momentum', default=0.9, type=float, help='for sgd / momentum optimizers (was missing)')
 
     # training & test settings
     parser.add_argument('--use_amp', action='store_true')
@@ -651,11 +678,12 @@ if __name__ == '__main__':
     parser.add_argument('--no-distributed', dest='distributed', action='store_false')
 
     # output path
-    parser.add_argument('--output_dir', default='./output/clip_test')  
+    parser.add_argument('--output_dir', default='./output/clip_test')
+    parser.add_argument('--save_every', default=1, type=int, help='save a checkpoint every N epochs (last epoch always saved)')
 
     # loss config
     parser.add_argument('--ita_type', required=True, choices=['clip', 'cyclip', 'vicreg', 'sogclr', 'sogclr_dro', 
-                        'isogclr_new_v2', 'isogclr_new_v1', 'isogclr_new', 'onlineclr'])
+                        'isogclr_new_v2', 'isogclr_new_v1', 'isogclr_new', 'onlineclr', 'sogclr_fn'])
     parser.add_argument('--vicreg_sim_coeff', default=25.0, type=float)
     parser.add_argument('--vicreg_std_coeff', default=25.0, type=float)
     parser.add_argument('--sogclr_gamma', default=0.8, type=float)
@@ -671,6 +699,18 @@ if __name__ == '__main__':
     parser.add_argument('--store_tau', action='store_true')
     parser.add_argument('--isogclr_temp_net', action='store_true')
     parser.add_argument('--alpha', default=1.0, type=float, help='for isogclr_denoise')
+
+    # novelty: false-negative-aware SogCLR (ita_type sogclr_fn)
+    parser.add_argument('--fn_threshold', default=0.9, type=float, help='intra-modal cosine above which a negative is treated as a likely false negative')
+    parser.add_argument('--fn_alpha', default=0.0, type=float, help='weight given to likely false negatives (0 = drop)')
+    parser.add_argument('--fn_start_epoch', default=5, type=int, help='epoch at which false-negative weighting turns on')
+    parser.add_argument('--fn_topk', default=2, type=int, help='max negatives flagged per anchor (safety cap; <=0 disables)')
+
+    # novelty: temperature schedule (clip / sogclr / sogclr_fn)
+    parser.add_argument('--temp_sched', default='none', choices=['none', 'cosine'])
+    parser.add_argument('--temp_min', default=0.01, type=float)
+    parser.add_argument('--temp_max', default=0.05, type=float)
+    parser.add_argument('--temp_period', default=10.0, type=float, help='period of the cosine temperature schedule, in epochs')
 
     # set the fraction of data used for training
     parser.add_argument('--train_frac', default=1.0, type=float)
