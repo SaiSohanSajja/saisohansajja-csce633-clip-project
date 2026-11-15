@@ -12,16 +12,16 @@ sub() { name=$1; shift; echo "submitting $name: $@"; sbatch --job-name="$name" e
 sub clip_base        --ita_type clip
 sub sogclr_base      --ita_type sogclr
 
-# --- novelty 1: false-negative-aware SogCLR ---
-sub sogclr_fn_t90    --ita_type sogclr_fn --fn_threshold 0.9 --fn_alpha 0.0 --fn_start_epoch 5 --fn_topk 2
-sub sogclr_fn_t80    --ita_type sogclr_fn --fn_threshold 0.8 --fn_alpha 0.0 --fn_start_epoch 5 --fn_topk 2
-sub sogclr_fn_t90_a5 --ita_type sogclr_fn --fn_threshold 0.9 --fn_alpha 0.5 --fn_start_epoch 5 --fn_topk 2
+# --- novelty 1: false-negative-aware SogCLR (thresholds from the CPU proxy: 0.9 flagged almost nothing) ---
+sub sogclr_fn_t50    --ita_type sogclr_fn --fn_threshold 0.5 --fn_alpha 0.0 --fn_start_epoch 5 --fn_topk 2
+sub sogclr_fn_t70    --ita_type sogclr_fn --fn_threshold 0.7 --fn_alpha 0.0 --fn_start_epoch 5 --fn_topk 2
+sub sogclr_fn_t50_a5 --ita_type sogclr_fn --fn_threshold 0.5 --fn_alpha 0.5 --fn_start_epoch 5 --fn_topk 2
 
 # --- novelty 2: cosine temperature schedule ---
 sub sogclr_tcos      --ita_type sogclr --temp_sched cosine --temp_min 0.01 --temp_max 0.05 --temp_period 10
 
 # --- both together ---
-sub sogclr_fn_tcos   --ita_type sogclr_fn --fn_threshold 0.9 --fn_alpha 0.0 --fn_start_epoch 5 --fn_topk 2 \
+sub sogclr_fn_tcos   --ita_type sogclr_fn --fn_threshold 0.5 --fn_alpha 0.0 --fn_start_epoch 5 --fn_topk 2 \
                      --temp_sched cosine --temp_min 0.01 --temp_max 0.05 --temp_period 10
 
 squeue -u "$USER"

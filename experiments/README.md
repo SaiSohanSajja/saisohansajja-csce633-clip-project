@@ -35,10 +35,10 @@ comment out the lower lines in `submit_all.sh`; the top 3 are the minimum.
 
 ## 4. Sanity check after ~2 hours
 
-Once `sogclr_fn_t90` passes epoch 5, check how many negatives it flags:
+Once `sogclr_fn_t50` passes epoch 5, check how many negatives it flags:
 
 ```
-grep -o "fn_frac: [0-9.]*" logs/sogclr_fn_t90.*.out | tail -3
+grep -o "fn_frac: [0-9.]*" logs/sogclr_fn_t50.*.out | tail -3
 ```
 
 - Healthy: roughly 0.005 to 0.05 (0.5% to 5% of negatives).
