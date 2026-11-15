@@ -31,7 +31,8 @@ bash experiments/submit_all.sh
 
 This submits 7 jobs (2 baselines, 3 false-negative variants, 1 temperature schedule, 1 combined).
 Each trains 30 epochs, then evaluates on MS-COCO automatically. If your allocation is tight,
-comment out the lower lines in `submit_all.sh`; the top 3 are the minimum.
+comment out lines in `submit_all.sh`. Minimum set: `clip_base`, `sogclr_base`, `sogclr_tcos`
+(the clear win in the CPU proxy) and `sogclr_fn_tcos` (best proxy score).
 
 ## 4. Sanity check after ~2 hours
 
@@ -42,7 +43,7 @@ grep -o "fn_frac: [0-9.]*" logs/sogclr_fn_t50.*.out | tail -3
 ```
 
 - Healthy: roughly 0.005 to 0.05 (0.5% to 5% of negatives).
-- 0.000: threshold too high, nothing happens. Try `--fn_threshold 0.8` or `0.7`.
+- 0.000: threshold too high, nothing happens. Try `--fn_threshold 0.4` or `0.3`.
 - Near 0.016 for every step: the top-2 cap is always hit (2/127), meaning the threshold is too low.
 
 ## 5. Results
