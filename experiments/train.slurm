@@ -14,6 +14,7 @@
 set -e
 RUN=$1; shift
 
+module load Anaconda3/2024.02-1 2>/dev/null || true   # TAMU HPRC
 source "$(conda info --base)/etc/profile.d/conda.sh"
 conda activate csce689_proj
 export PYTHONPATH="$PYTHONPATH:./bimodal_exps"

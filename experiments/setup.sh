@@ -10,6 +10,7 @@ esac
 
 # 1. Environment (Python 3.10, torch 2.0.1 + CUDA 11.8, as pinned by the course)
 #    On TAMU HPRC you may first need:  module load Anaconda3
+module load Anaconda3/2024.02-1 2>/dev/null || true   # TAMU HPRC
 source "$(conda info --base)/etc/profile.d/conda.sh"
 if ! conda env list | grep -q '^csce689_proj '; then
   conda create -y -n csce689_proj python=3.10
