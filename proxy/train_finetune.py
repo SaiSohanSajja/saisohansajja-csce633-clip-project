@@ -52,6 +52,8 @@ def main():
     ap.add_argument('--temp_period', type=float, default=10.0)
     ap.add_argument('--tau_consistent', action='store_true')
     ap.add_argument('--txt_tag', default='_100k')
+    ap.add_argument('--train_part', default='block', choices=['layer4', 'block'],
+                    help='block: train only the last residual block of layer4 (first block frozen, precomputed in memory)')
     ap.add_argument('--eval_every', type=int, default=5)
     ap.add_argument('--seed', type=int, default=0)
     ap.add_argument('--threads', type=int, default=0)
@@ -76,7 +78,22 @@ def main():
 
     import timm
     base = timm.create_model('resnet18', pretrained=True, num_classes=0)
-    img_tower = ImageTower(copy.deepcopy(base.layer4))
+    if args.train_part == 'block':
+        # precompute the frozen first block of layer4 once; only layer4[1] is trained
+        frozen = copy.deepcopy(base.layer4[0]).eval()
+        def pre(arr, m):
+            out = []
+            with torch.no_grad():
+                for i in range(0, m, 1000):
+                    out.append(frozen(torch.from_numpy(np.asarray(arr[i:min(i + 1000, m)], dtype=np.float32))).half())
+            return torch.cat(out)
+        t_pre = time.time()
+        l3 = pre(l3, n)
+        c_l3 = pre(c_l3, len(c_l3))
+        print(f'  precomputed layer4[0] for {n} + {len(c_l3)} images in {time.time() - t_pre:.0f}s', flush=True)
+        img_tower = ImageTower(copy.deepcopy(base.layer4[1]))
+    else:
+        img_tower = ImageTower(copy.deepcopy(base.layer4))
     del base
     txt_head = nn.Linear(txt.shape[1], 256)
     opt = torch.optim.AdamW([
@@ -101,8 +118,8 @@ def main():
     @torch.no_grad()
     def evaluate():
         img_tower.eval(); txt_head.eval()
-        emb = torch.cat([img_tower(torch.from_numpy(np.asarray(c_l3[i:i + 500], dtype=np.float32)))
-                         for i in range(0, len(c_l3), 500)])
+        get = (lambda i: c_l3[i:i + 500].float()) if torch.is_tensor(c_l3) else               (lambda i: torch.from_numpy(np.asarray(c_l3[i:i + 500], dtype=np.float32)))
+        emb = torch.cat([img_tower(get(i)) for i in range(0, len(c_l3), 500)])
         ident = nn.Identity()
         return coco_eval(ident, txt_head, emb, c_txt, txt2img, img2txt)
 
@@ -113,10 +130,13 @@ def main():
         losses = []
         for s in range(steps_per_epoch):
             ids = perm[s * args.bs:(s + 1) * args.bs]
-            ids_sorted, order = torch.sort(ids)
-            x = torch.from_numpy(np.asarray(l3[ids_sorted.numpy()], dtype=np.float32))
-            inv = torch.empty_like(order); inv[order] = torch.arange(len(order))
-            x = x[inv]                                   # back to the permutation order of ids
+            if torch.is_tensor(l3):
+                x = l3[ids].float()
+            else:
+                ids_sorted, order = torch.sort(ids)
+                x = torch.from_numpy(np.asarray(l3[ids_sorted.numpy()], dtype=np.float32))
+                inv = torch.empty_like(order); inv[order] = torch.arange(len(order))
+                x = x[inv]                               # back to the permutation order of ids
             if args.temp_sched != 'none':
                 crit.temperature = scheduled_temperature(args, epoch + s / steps_per_epoch)
             zi = F.normalize(img_tower(x), dim=-1)

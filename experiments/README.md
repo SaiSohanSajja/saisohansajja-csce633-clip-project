@@ -29,10 +29,14 @@ upload them to `downloads/`, and rerun `setup.sh`.
 bash experiments/submit_all.sh
 ```
 
-This submits 7 jobs (2 baselines, 3 false-negative variants, 1 temperature schedule, 1 combined).
-Each trains 30 epochs, then evaluates on MS-COCO automatically. If your allocation is tight,
-comment out lines in `submit_all.sh`. Minimum set: `clip_base`, `sogclr_base`, `sogclr_tcos`
-(the clear win in the CPU proxy) and `sogclr_fn_tcos` (best proxy score).
+This submits 6 jobs in priority order:
+
+- Tier 1 (main claim): `clip_base`, `sogclr_base`, `sogclr_tcos_g02`, `sogclr_tcos_tc_g02`.
+  The last two differ only in `--tau_consistent`; that gap is our novelty.
+- Tier 2 (same pair at gamma 0.8): `sogclr_tcos`, `sogclr_tcos_tc`. The CPU proxy predicts a smaller gap here.
+
+Each trains 30 epochs, then evaluates on MS-COCO automatically. If the allocation is tight, run tier 1 only.
+Tier 3 (second seed) is commented out; enable it if there is budget left.
 
 ## 4. Sanity check after ~2 hours
 
@@ -64,6 +68,7 @@ Copy that table back to Claude or into the report.
 | `--fn_alpha` | weight kept for flagged negatives (0 = drop) | 0.0 |
 | `--fn_start_epoch` | epoch where flagging turns on | 5 |
 | `--fn_topk` | max negatives flagged per anchor (safety cap) | 2 |
+| `--tau_consistent` | tau-consistent SogCLR memory (novelty; use with `--temp_sched cosine`) | off |
 | `--temp_sched cosine` | cosine temperature schedule between `--temp_min` and `--temp_max` with `--temp_period` epochs | none |
 | `--save_every` | save checkpoint every N epochs (last always saved) | 1 |
 | `--momentum` | was missing; needed by `--opt sgd` / `momentum` | 0.9 |
