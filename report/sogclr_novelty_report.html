@@ -1,0 +1,224 @@
+<title>SogCLR Schedule Study</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap">
+<style>
+:root{
+  --bg:#f7f7f4; --card:#ffffff; --fg:#17181a; --fg2:#4d5057; --muted:#7a7d84; --line:#e2e2dc;
+  --accent:#2a78d6; --accent-soft:#e6f0fb; --bar:#c9cbd0; --good:#0f7a3c; --bad:#b4372f; --pend:#9a6b00;
+  --good-bg:#e5f4ea; --bad-bg:#fbe9e7; --pend-bg:#fbf1dc;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#141517; --card:#1c1d20; --fg:#eeeeea; --fg2:#c0c1bb; --muted:#8e9096; --line:#2e3034;
+  --accent:#3987e5; --accent-soft:#1d2a3a; --bar:#4a4d54; --good:#5fc785; --bad:#ef8a80; --pend:#e0b453;
+  --good-bg:#17291e; --bad-bg:#30191a; --pend-bg:#2d2615; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#141517; --card:#1c1d20; --fg:#eeeeea; --fg2:#c0c1bb; --muted:#8e9096; --line:#2e3034;
+  --accent:#3987e5; --accent-soft:#1d2a3a; --bar:#4a4d54; --good:#5fc785; --bad:#ef8a80; --pend:#e0b453;
+  --good-bg:#17291e; --bad-bg:#30191a; --pend-bg:#2d2615; color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:15px/1.6 "IBM Plex Sans",system-ui,sans-serif;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:32px 64px}
+.wrap{max-width:860px;margin:0 auto;display:flex;flex-direction:column;gap:36px}
+h1,h2{font-family:"Source Serif 4",Georgia,serif;text-wrap:balance;margin:0;line-height:1.2}
+h1{font-size:2.1rem} h2{font-size:1.4rem}
+h3{font-size:1rem;margin:0;font-weight:600}
+p{margin:0;max-width:68ch} .muted{color:var(--muted)} .fg2{color:var(--fg2)}
+.eyebrow{font:500 .75rem "IBM Plex Mono",monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+section{display:flex;flex-direction:column;gap:14px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;gap:2px}
+.kpi b{font:500 1.7rem "IBM Plex Mono",monospace;letter-spacing:-.02em}
+.kpi.hi b{color:var(--accent)}
+.kpi span{font-size:.82rem;color:var(--fg2)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px 20px;display:flex;flex-direction:column;gap:12px;min-width:0}
+ul{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px} li{max-width:70ch}
+.tbl{overflow-x:auto} table{border-collapse:collapse;width:100%;font-size:.9rem}
+th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{font-weight:500;color:var(--muted);font-size:.78rem;text-transform:uppercase;letter-spacing:.05em}
+td.n,th.n{text-align:right;font-family:"IBM Plex Mono",monospace}
+tr.best td{background:var(--accent-soft);font-weight:600}
+.pill{display:inline-block;font:500 .75rem "IBM Plex Mono",monospace;padding:1px 7px;border-radius:999px}
+.pos{color:var(--good);background:var(--good-bg)} .neg{color:var(--bad);background:var(--bad-bg)} .pnd{color:var(--pend);background:var(--pend-bg)}
+/* bar chart */
+.bars{display:flex;flex-direction:column;gap:6px}
+.row{display:grid;grid-template-columns:minmax(120px,240px) 1fr;gap:12px;align-items:center}
+.row .lab{font-size:.85rem;color:var(--fg2);text-align:right}
+.track{position:relative;height:22px}
+.bar{height:100%;background:var(--bar);border-radius:0 4px 4px 0;display:flex;align-items:center;justify-content:flex-end;min-width:44px}
+.bar.us{background:var(--accent)}
+.bar i{font:500 .78rem "IBM Plex Mono",monospace;font-style:normal;color:var(--fg);padding-right:6px;transform:translateX(calc(100% + 6px))}
+.row:hover .bar{filter:brightness(1.08)}
+.axisnote{font-size:.78rem;color:var(--muted);padding-left:min(252px,40%)}
+/* 2x2 */
+.grid2{display:grid;grid-template-columns:auto 1fr 1fr;gap:6px;max-width:520px}
+.grid2 div{padding:12px;border-radius:8px;background:var(--bg);text-align:center;font:500 1.1rem "IBM Plex Mono",monospace}
+.grid2 .h{background:none;font:500 .78rem "IBM Plex Sans",sans-serif;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;align-self:end}
+.grid2 .h.side{text-align:right;align-self:center}
+.grid2 .win{background:var(--accent);color:#fff}
+.grid2 small{display:block;font:400 .72rem "IBM Plex Sans",sans-serif;opacity:.8}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+code{font:.85em "IBM Plex Mono",monospace;background:var(--bg);padding:1px 5px;border-radius:4px;border:1px solid var(--line)}
+.steps{counter-reset:s;list-style:none;padding:0}
+.steps li{counter-increment:s;display:grid;grid-template-columns:28px 1fr;gap:8px}
+.steps li::before{content:counter(s);font:500 .8rem "IBM Plex Mono",monospace;color:var(--accent);border:1px solid var(--line);border-radius:50%;width:24px;height:24px;display:grid;place-items:center}
+@media (max-width:520px){.row{grid-template-columns:110px 1fr}.axisnote{padding-left:122px}h1{font-size:1.7rem}}
+</style>
+
+<div class="wrap">
+<header style="display:flex;flex-direction:column;gap:10px">
+  <div class="eyebrow">CSCE 689 · CLIP project · Sohan's part · updated Nov 26, 2026</div>
+  <h1>Temperature schedules and SogCLR's memory</h1>
+  <p class="fg2">We trained CLIP-style models on 100K CC3M image–caption pairs and tested them on MS-COCO 5k retrieval. We found a setting that beats both CLIP and SogCLR on every seed, and we can explain why it works. Score = mean recall: the average of R@1, R@5 and R@10 in both directions (image→text, text→image). 3 seeds per setting unless noted.</p>
+</header>
+
+<div class="kpis">
+  <div class="kpi hi"><b>29.11</b><span>Best: SogCLR + cosine τ + γ = 0.2</span></div>
+  <div class="kpi"><b>+2.76</b><span>over CLIP (26.35)</span></div>
+  <div class="kpi"><b>+1.05</b><span>over SogCLR (28.06)</span></div>
+  <div class="kpi"><b>105</b><span>training runs (82 laptop, 23 HPRC GPU)</span></div>
+</div>
+
+<section>
+  <h2>The short version</h2>
+  <div class="card"><ul>
+    <li><b>What works:</b> SogCLR plus a cosine temperature schedule (τ cycles between 0.01 and 0.05 every 10 epochs), with SogCLR's memory rate lowered from the default 0.8 to <b>γ = 0.2</b>. It's free and needs only two flags.</li>
+    <li><b>Why it's interesting:</b> neither change helps on its own. The schedule alone does nothing, and γ = 0.2 alone makes things worse. Only the combination wins.</li>
+    <li><b>Why that happens:</b> SogCLR keeps a running estimate for each training sample. Every time τ goes up, a numerical quirk wipes that memory. With a moving encoder, old memory is out of date anyway, so a regular wipe helps, and a low γ makes the memory smoother between wipes.</li>
+    <li><b>Our proposed fix, honestly reported:</b> we built "τ-consistent memory", which removes that wipe. It helps when encoders are frozen (up to +0.45) but hurts in full training (−0.64). That result is what led us to the explanation above.</li>
+  </ul></div>
+</section>
+
+<section>
+  <h2>Full training on HPRC</h2>
+  <p class="fg2">ResNet-50 + DistilBERT, both trained end to end, 30 epochs, batch 128, A100 GPU, course default settings otherwise. Mean recall, 3 seeds.</p>
+  <div class="card">
+    <div class="bars" role="img" aria-label="Bar chart of mean recall per method; table below has the same numbers">
+      <div class="row" title="CLIP: 26.35 ± 0.12"><div class="lab">CLIP</div><div class="track"><div class="bar" style="width:calc((26.35 - 24) / 6 * 100%)"><i>26.35</i></div></div></div>
+      <div class="row" title="SogCLR γ=0.2, constant τ: 27.45 ± 0.25"><div class="lab">SogCLR, γ 0.2</div><div class="track"><div class="bar" style="width:calc((27.45 - 24) / 6 * 100%)"><i>27.45</i></div></div></div>
+      <div class="row" title="SogCLR + cosine τ + τ-consistent, γ=0.8: 27.71 ± 0.38"><div class="lab">+ cosine τ + τ-consistent, γ 0.8</div><div class="track"><div class="bar" style="width:calc((27.71 - 24) / 6 * 100%)"><i>27.71</i></div></div></div>
+      <div class="row" title="SogCLR + cosine τ, γ=0.8: 28.00 ± 0.09"><div class="lab">SogCLR + cosine τ, γ 0.8</div><div class="track"><div class="bar" style="width:calc((28.00 - 24) / 6 * 100%)"><i>28.00</i></div></div></div>
+      <div class="row" title="SogCLR, γ=0.8 (course default): 28.06 ± 0.28"><div class="lab">SogCLR (default)</div><div class="track"><div class="bar" style="width:calc((28.06 - 24) / 6 * 100%)"><i>28.06</i></div></div></div>
+      <div class="row" title="SogCLR + cosine τ + τ-consistent, γ=0.2: 28.47 ± 0.20"><div class="lab">+ cosine τ + τ-consistent, γ 0.2</div><div class="track"><div class="bar" style="width:calc((28.47 - 24) / 6 * 100%)"><i>28.47</i></div></div></div>
+      <div class="row" title="SogCLR + cosine τ, γ=0.2: 29.11 ± 0.20 (best)"><div class="lab"><b>SogCLR + cosine τ, γ 0.2</b></div><div class="track"><div class="bar us" style="width:calc((29.11 - 24) / 6 * 100%)"><i>29.11</i></div></div></div>
+    </div>
+    <div class="axisnote">Bars start at 24 to show the differences. Hover a bar for ± std.</div>
+    <div class="tbl"><table>
+      <tr><th>Method</th><th>γ</th><th>Schedule</th><th class="n">i2t R@1</th><th class="n">t2i R@1</th><th class="n">Mean recall</th><th class="n">Seeds</th></tr>
+      <tr><td>CLIP</td><td>–</td><td>–</td><td class="n">12.52</td><td class="n">9.28</td><td class="n">26.35 ± 0.12</td><td class="n">26.41 · 26.43 · 26.21</td></tr>
+      <tr><td>SogCLR</td><td>0.8</td><td>–</td><td class="n">13.52</td><td class="n">10.41</td><td class="n">28.06 ± 0.28</td><td class="n">27.79 · 28.35 · 28.04</td></tr>
+      <tr><td>SogCLR</td><td>0.2</td><td>–</td><td class="n">13.43</td><td class="n">9.91</td><td class="n">27.45 ± 0.25</td><td class="n">27.52 · 27.66 · 27.18</td></tr>
+      <tr><td>SogCLR</td><td>0.8</td><td>cosine</td><td class="n">13.64</td><td class="n">10.47</td><td class="n">28.00 ± 0.09</td><td class="n">27.90 · 28.08 · 28.03</td></tr>
+      <tr><td>SogCLR + τ-consistent</td><td>0.8</td><td>cosine</td><td class="n">13.37</td><td class="n">10.49</td><td class="n">27.71 ± 0.38</td><td class="n">28.13 · 27.60 · 27.40</td></tr>
+      <tr class="best"><td>SogCLR</td><td>0.2</td><td>cosine</td><td class="n">14.27</td><td class="n">11.01</td><td class="n">29.11 ± 0.20</td><td class="n">29.27 · 29.18 · 28.89</td></tr>
+      <tr><td>SogCLR + τ-consistent</td><td>0.2</td><td>cosine</td><td class="n">13.87</td><td class="n">10.69</td><td class="n">28.47 ± 0.20</td><td class="n">28.51 · 28.65 · 28.25</td></tr>
+    </table></div>
+    <p class="muted" style="font-size:.85rem">The weakest seed of the best method (28.89) beats the strongest seed of every other setting (28.65).</p>
+  </div>
+</section>
+
+<section>
+  <h2>The two changes only work together</h2>
+  <div class="two">
+    <div class="card">
+      <h3>Schedule × memory rate (full training)</h3>
+      <div class="grid2">
+        <div class="h"></div><div class="h">γ = 0.8</div><div class="h">γ = 0.2</div>
+        <div class="h side">constant τ</div><div>28.06<small>SogCLR default</small></div><div>27.45<small>−0.61</small></div>
+        <div class="h side">cosine τ</div><div>28.00<small>−0.06</small></div><div class="win">29.11<small>+1.05</small></div>
+      </div>
+    </div>
+    <div class="card">
+      <h3>γ sweep with cosine τ (full training)</h3>
+      <div class="tbl"><table>
+        <tr><th>γ</th><th class="n">Mean recall</th><th class="n">Seeds</th></tr>
+        <tr><td>0.8</td><td class="n">28.00</td><td class="n">3</td></tr>
+        <tr><td>0.5</td><td class="n">28.67</td><td class="n">1</td></tr>
+        <tr class="best"><td>0.2</td><td class="n">29.11</td><td class="n">3</td></tr>
+        <tr><td>0.1</td><td class="n">28.34</td><td class="n">1</td></tr>
+      </table></div>
+      <p class="muted" style="font-size:.85rem">Peaks at 0.2. Too little memory (0.8) wastes the schedule; too much (0.1) carries outdated information.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>Our τ-consistent fix: where it helps and where it doesn't</h2>
+  <p class="fg2">SogCLR stores its memory in units of 1/τ. When τ rises, the stored numbers go stale and the memory is effectively erased. In a unit test, the weight on each negative drops to 0.14 of its healthy value. Our fix stores the memory in a temperature-free form and converts it when τ changes (weight stays at 0.88). At constant τ it gives exactly the same results as SogCLR.</p>
+  <div class="two">
+    <div class="card">
+      <h3>Frozen encoders (laptop, 100K, 3 seeds)</h3>
+      <div class="tbl"><table>
+        <tr><th>γ</th><th class="n">Cosine τ</th><th class="n">+ fix</th><th class="n">Gain</th></tr>
+        <tr><td>0.8</td><td class="n">13.37</td><td class="n">13.44</td><td class="n"><span class="pill pos">+0.07</span></td></tr>
+        <tr><td>0.5</td><td class="n">13.33</td><td class="n">13.54</td><td class="n"><span class="pill pos">+0.21</span></td></tr>
+        <tr><td>0.2</td><td class="n">13.21</td><td class="n">13.58</td><td class="n"><span class="pill pos">+0.37</span></td></tr>
+        <tr><td>0.1</td><td class="n">12.96</td><td class="n">13.41</td><td class="n"><span class="pill pos">+0.45</span></td></tr>
+      </table></div>
+      <p class="muted" style="font-size:.85rem">The embeddings don't drift, so old memory stays accurate. Keeping it helps more as γ falls.</p>
+    </div>
+    <div class="card">
+      <h3>Encoders training (3 seeds each)</h3>
+      <div class="tbl"><table>
+        <tr><th>Setting</th><th class="n">Cosine τ</th><th class="n">+ fix</th><th class="n">Gain</th></tr>
+        <tr><td>Last block, halfway</td><td class="n">10.27</td><td class="n">10.84</td><td class="n"><span class="pill pos">+0.57</span></td></tr>
+        <tr><td>Last block, final</td><td class="n">12.01</td><td class="n">12.01</td><td class="n"><span class="pill pnd">0.00</span></td></tr>
+        <tr><td>Full training, γ 0.8</td><td class="n">28.00</td><td class="n">27.71</td><td class="n"><span class="pill neg">−0.29</span></td></tr>
+        <tr><td>Full training, γ 0.2</td><td class="n">29.11</td><td class="n">28.47</td><td class="n"><span class="pill neg">−0.64</span></td></tr>
+      </table></div>
+      <p class="muted" style="font-size:.85rem">As the encoder moves more, old memory goes out of date, and the accidental wipe becomes useful.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>Direct test: reset the memory on purpose</h2>
+  <div class="card">
+    <p>If the wipe is what helps, resetting SogCLR's memory on a fixed timer should recover the gain without any schedule. Running now on HPRC (<code>--mem_refresh K</code>: each sample's memory is reset once every K epochs).</p>
+    <div class="tbl"><table>
+      <tr><th>Setting</th><th class="n">Mean recall</th><th class="n">Compare to</th></tr>
+      <tr><td>SogCLR γ 0.2, reset every 10 epochs</td><td class="n"><span class="pill pnd">running</span></td><td class="n">27.45 (no reset)</td></tr>
+      <tr><td>SogCLR γ 0.2, reset every 5 epochs (1 seed)</td><td class="n"><span class="pill pnd">running</span></td><td class="n">27.45 (no reset)</td></tr>
+      <tr><td>Cosine τ + τ-consistent, γ 0.2, reset every 10</td><td class="n"><span class="pill pnd">running</span></td><td class="n">28.47 → 29.11?</td></tr>
+    </table></div>
+  </div>
+</section>
+
+<section>
+  <h2>What didn't work</h2>
+  <div class="card"><ul>
+    <li><b>False-negative filter</b> (ignore up to 2 negatives per sample that look like near-duplicates of the true match): +0.13 on its own, nothing on top of the schedule. It caught under 1% of negatives.</li>
+    <li><b>Learned temperatures</b> (iSogCLR-style, one τ per sample, or one shared learned τ): τ collapsed to its minimum (0.005) within a few epochs. All variants scored below plain SogCLR (11.5–12.7 vs 12.68, laptop, 1 seed).</li>
+    <li><b>τ-consistent memory in full training</b>: see above. It's correct and helps with frozen encoders, but not in full training.</li>
+  </ul></div>
+</section>
+
+<section>
+  <h2>What we did, in order</h2>
+  <div class="card"><ol class="steps">
+    <li><span><b>Built a laptop version of the experiment.</b> No GPU, so we froze pretrained encoders, cached their features, and trained only small projection layers. That gave fast, cheap comparisons across 3 seeds.</span></li>
+    <li><span><b>Screened ideas.</b> The false-negative filter barely helped. The cosine temperature schedule clearly helped (+0.7 over SogCLR).</span></li>
+    <li><span><b>Found the stale-memory issue</b> in how SogCLR stores its memory when τ changes. We built the τ-consistent fix and unit-tested it.</span></li>
+    <li><span><b>γ sweep on the laptop:</b> the fix helps more as γ falls (+0.07 to +0.45), and γ = 0.2 was the best setting.</span></li>
+    <li><span><b>Tried learned temperatures</b> (iSogCLR). No gain.</span></li>
+    <li><span><b>Partial fine-tuning</b> (train the last ResNet block): the fix speeds up early training but ties at the end.</span></li>
+    <li><span><b>Full training on HPRC</b>, 23 GPU runs: confirmed the best recipe (29.11, all seeds ahead). Found that the fix hurts there, which led to the memory-wipe explanation. Now testing it directly with memory resets.</span></li>
+  </ol></div>
+</section>
+
+<section>
+  <h2>Limitations</h2>
+  <div class="card"><ul>
+    <li>One model size and one data size (100K CC3M). The γ = 0.5 and 0.1 full-training runs are single seed.</li>
+    <li>The memory-wipe explanation fits all our results, and the reset test checks it directly, but it isn't proven in general.</li>
+    <li>Laptop numbers are far below full training in absolute terms. Use them only to compare methods within the same setup.</li>
+  </ul></div>
+</section>
+
+<section>
+  <h2>Reproduce</h2>
+  <div class="card">
+    <p>Best recipe: <code>--ita_type sogclr --sogclr_gamma 0.2 --temp_sched cosine --temp_min 0.01 --temp_max 0.05 --temp_period 10</code></p>
+    <p class="fg2">Ablations add <code>--tau_consistent</code> or <code>--mem_refresh 10</code>. HPRC: <code>bash experiments/setup.sh</code> then <code>bash experiments/submit_all.sh</code>. Raw numbers in <code>experiments/results_hprc/</code> and <code>proxy/results*/</code>. The written report section is <code>report/our_part_final_report.md</code>. Code is on the <code>novelty</code> branch.</p>
+  </div>
+</section>
+</div>
