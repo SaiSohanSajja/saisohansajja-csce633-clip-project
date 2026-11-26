@@ -41,8 +41,10 @@ class CLIP(nn.Module):
                  fn_start_epoch = 5,
                  fn_topk = 2,
                  tau_consistent = False,
+                 mem_refresh = 0,
                  ):
         super().__init__()
+        self.mem_refresh = mem_refresh   # sogclr: reset each sample's memory once every mem_refresh epochs (0 = never)
 
         self.temp = temp
         self.learnable_temp = learnable_temp
@@ -178,7 +180,9 @@ class CLIP(nn.Module):
                 text_ids = concat_all_gather(text_idx)
             else:
                 image_ids, text_ids = idx, text_idx
-            loss_ita, avg_image_tau, avg_text_tau = self.criterion(image_feat, text_feat, image_ids, text_ids, epoch)
+            # every sample is visited once per epoch, so treating epoch k*mem_refresh as epoch 0 resets each memory entry once
+            ep = 0 if (self.mem_refresh and epoch % self.mem_refresh == 0) else epoch
+            loss_ita, avg_image_tau, avg_text_tau = self.criterion(image_feat, text_feat, image_ids, text_ids, ep)
             if not self.learnable_temp:
                 avg_tau = torch.tensor(self.temp)
             else:

@@ -460,7 +460,7 @@ def main(args):
                   vicreg_sim_coeff=args.vicreg_sim_coeff, vicreg_std_coeff=args.vicreg_std_coeff, personalized_tau=args.personalized_tau, 
                   use_temp_net=args.isogclr_temp_net, alpha=args.alpha, distributed=args.distributed,
                   fn_threshold=args.fn_threshold, fn_alpha=args.fn_alpha, fn_start_epoch=args.fn_start_epoch,
-                  fn_topk=args.fn_topk, tau_consistent=args.tau_consistent)
+                  fn_topk=args.fn_topk, tau_consistent=args.tau_consistent, mem_refresh=args.mem_refresh)
     model = model.to(device)
 
     if args.evaluate or args.ita_type == 'isogclr_denoise':
@@ -711,6 +711,7 @@ if __name__ == '__main__':
     parser.add_argument('--temp_min', default=0.01, type=float)
     parser.add_argument('--temp_max', default=0.05, type=float)
     parser.add_argument('--temp_period', default=10.0, type=float, help='period of the cosine temperature schedule, in epochs')
+    parser.add_argument('--mem_refresh', default=0, type=int, help='sogclr: reset the moving-average memory every N epochs (0 = never)')
     parser.add_argument('--tau_consistent', action='store_true',
                         help='sogclr / sogclr_fn: keep the moving-average memory valid when tau changes (use with --temp_sched)')
 
