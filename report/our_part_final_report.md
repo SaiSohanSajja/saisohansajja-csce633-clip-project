@@ -15,8 +15,11 @@ image→text and text→image R@1/5/10), reported as mean ± std over 3 seeds un
   go stale and the old memory is effectively wiped out (we show this numerically). We designed a fix,
   *τ-consistent memory*, which keeps the memory valid across τ changes. It helps when the encoders are frozen
   (up to +0.45, growing as γ falls), but **hurts end to end** (28.47 vs 29.11). So the "bug" is useful once
-  the encoder trains: wiping stale memory at each τ rise is part of why the schedule helps.
-  [Section 6.4 tests this directly with an explicit periodic memory reset.]
+  the encoder trains.
+- **A plain memory reset explains only part of it.** Resetting SogCLR's memory every 10 epochs at constant τ
+  gives +0.31 (27.76 vs 27.45, every seed higher), but that's far short of the schedule's gain. Adding the reset
+  to τ-consistent memory makes it worse (27.50). The benefit depends on how the stale memory interacts with
+  the changing τ, not just on throwing memory away. The exact mechanism is still open (Section 8).
 - **Negative results** (Section 7): a false-negative filter and learned per-sample temperatures (iSogCLR-style)
   did not help.
 
@@ -136,9 +139,15 @@ The final scores tie.
 
 | Method | Mean recall |
 |---|---|
-| SogCLR γ = 0.2, reset every 10 epochs | [PENDING] |
-| SogCLR γ = 0.2, reset every 5 epochs (1 seed) | [PENDING] |
-| SogCLR γ = 0.2 + cosine τ + τ-consistent, reset every 10 epochs | [PENDING] |
+| SogCLR γ = 0.2, no reset (from above) | 27.45 ± 0.25 |
+| SogCLR γ = 0.2, reset every 10 epochs | 27.76 ± 0.05 |
+| SogCLR γ = 0.2, reset every 5 epochs (1 seed) | 27.09 |
+| SogCLR γ = 0.2 + cosine τ + τ-consistent, no reset (from above) | 28.47 ± 0.20 |
+| SogCLR γ = 0.2 + cosine τ + τ-consistent, reset every 10 epochs | 27.50 ± 0.42 |
+
+An occasional reset helps a little at constant τ (+0.31, all three seeds above the best no-reset seed), but
+resetting more often hurts. Neither recovers the 29.11 of the schedule, and adding resets to τ-consistent
+memory lowers its score.
 
 ## 7. Negative results
 
@@ -154,22 +163,27 @@ The final scores tie.
 ## 8. Discussion
 
 1. **The schedule needs low γ, and low γ needs the schedule.** With a constant τ, low γ means the memory
-   averages over many stale visits from earlier versions of the encoder, so it hurts (27.45). With the
-   schedule, each rise in τ wipes the memory (Section 3). Between rises, a low γ gives a smoother, lower-variance
-   normalizer. The two together give the best result. The γ sweep peaks at 0.2. At γ = 0.1, the memory
-   averages over too much drift even within one period.
-2. **Why our fix helps in one regime and hurts in the other.** With frozen encoders the embeddings do not
-   drift, so old memory stays accurate and keeping it valid across τ changes helps. With trained encoders, old
-   memory is wrong anyway, and the accidental wipe at each τ rise is useful. τ-consistent memory removes that
-   wipe, so it loses part of the gain (28.47) while still beating SogCLR without the schedule.
+   averages over many visits from earlier versions of the encoder, so it hurts (27.45). The schedule turns
+   the same low γ into the best setting (29.11). The γ sweep peaks at 0.2.
+2. **Our fix helps in one regime and hurts in the other.** With frozen encoders the embeddings do not drift,
+   so old memory stays accurate, and keeping it valid across τ changes helps. With trained encoders it hurts.
+   So plain SogCLR's "inconsistent" handling of τ changes is doing something useful when encoders train.
+3. **It is not simply a memory reset.** Our first explanation was that each τ rise wipes outdated memory. A
+   timed reset tests this. It helps a little at constant τ (+0.31), which supports the idea that outdated
+   memory hurts, but it recovers only about a fifth of the gap to 29.11, and it hurts τ-consistent memory.
+   What plain SogCLR does after τ rises is a gradual one: the stale running maximum shrinks both the old
+   memory and the new batch estimate, so for a while the `eps` term dominates and gradients are scaled down,
+   until the maximum catches up. This acts more like an automatic, per-sample down-weighting during the
+   high-τ phase than a reset. Checking this (for example, by logging the effective weight scale over a period)
+   is the natural next step.
 3. **Practical recipe.** For SogCLR with small batches: use a cosine τ schedule (0.01 to 0.05, period 10 epochs)
    and set γ = 0.2. It costs nothing extra.
 
 ## 9. Limitations
 
 - One architecture and one dataset size (100K CC3M). The γ = 0.5 and 0.1 runs are single seed.
-- The memory-wipe explanation is supported by the τ-consistent ablation and the reset test, but not proven
-  in general.
+- We show that plain SogCLR's handling of τ changes matters (the τ-consistent and reset ablations), but we
+  have not pinned down the exact mechanism.
 - The laptop proxies use frozen or partly frozen encoders and smaller models, so their absolute scores are far
   below end-to-end training. We use them only for comparisons within each setup.
 

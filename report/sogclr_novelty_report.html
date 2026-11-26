@@ -75,7 +75,7 @@ code{font:.85em "IBM Plex Mono",monospace;background:var(--bg);padding:1px 5px;b
   <div class="kpi hi"><b>29.11</b><span>Best: SogCLR + cosine τ + γ = 0.2</span></div>
   <div class="kpi"><b>+2.76</b><span>over CLIP (26.35)</span></div>
   <div class="kpi"><b>+1.05</b><span>over SogCLR (28.06)</span></div>
-  <div class="kpi"><b>105</b><span>training runs (82 laptop, 23 HPRC GPU)</span></div>
+  <div class="kpi"><b>112</b><span>training runs (82 laptop, 30 HPRC GPU)</span></div>
 </div>
 
 <section>
@@ -83,8 +83,9 @@ code{font:.85em "IBM Plex Mono",monospace;background:var(--bg);padding:1px 5px;b
   <div class="card"><ul>
     <li><b>What works:</b> SogCLR plus a cosine temperature schedule (τ cycles between 0.01 and 0.05 every 10 epochs), with SogCLR's memory rate lowered from the default 0.8 to <b>γ = 0.2</b>. It's free and needs only two flags.</li>
     <li><b>Why it's interesting:</b> neither change helps on its own. The schedule alone does nothing, and γ = 0.2 alone makes things worse. Only the combination wins.</li>
-    <li><b>Why that happens:</b> SogCLR keeps a running estimate for each training sample. Every time τ goes up, a numerical quirk wipes that memory. With a moving encoder, old memory is out of date anyway, so a regular wipe helps, and a low γ makes the memory smoother between wipes.</li>
-    <li><b>Our proposed fix, honestly reported:</b> we built "τ-consistent memory", which removes that wipe. It helps when encoders are frozen (up to +0.45) but hurts in full training (−0.64). That result is what led us to the explanation above.</li>
+    <li><b>What's going on underneath:</b> SogCLR keeps a running estimate for each training sample, stored in units that depend on τ. When τ changes, plain SogCLR handles that "wrongly": the estimate goes stale. That turns out to matter.</li>
+    <li><b>Our proposed fix, honestly reported:</b> we built "τ-consistent memory", which handles τ changes correctly. It helps when encoders are frozen (up to +0.45) but hurts in full training (−0.64). So the "wrong" handling is actually useful once the encoder trains.</li>
+    <li><b>It's not just a memory reset:</b> resetting the memory on a timer gives a small gain (+0.31) but recovers only about a fifth of the effect. The exact mechanism is still an open question, which we state as a limitation.</li>
   </ul></div>
 </section>
 
@@ -173,13 +174,14 @@ code{font:.85em "IBM Plex Mono",monospace;background:var(--bg);padding:1px 5px;b
 <section>
   <h2>Direct test: reset the memory on purpose</h2>
   <div class="card">
-    <p>If the wipe is what helps, resetting SogCLR's memory on a fixed timer should recover the gain without any schedule. Running now on HPRC (<code>--mem_refresh K</code>: each sample's memory is reset once every K epochs).</p>
+    <p>Our first guess: the stale memory after each τ rise acts like a wipe of outdated information. If so, resetting the memory on a timer (<code>--mem_refresh K</code>: each sample's memory reset once every K epochs) should recover the gain without a schedule.</p>
     <div class="tbl"><table>
-      <tr><th>Setting</th><th class="n">Mean recall</th><th class="n">Compare to</th></tr>
-      <tr><td>SogCLR γ 0.2, reset every 10 epochs</td><td class="n"><span class="pill pnd">running</span></td><td class="n">27.45 (no reset)</td></tr>
-      <tr><td>SogCLR γ 0.2, reset every 5 epochs (1 seed)</td><td class="n"><span class="pill pnd">running</span></td><td class="n">27.45 (no reset)</td></tr>
-      <tr><td>Cosine τ + τ-consistent, γ 0.2, reset every 10</td><td class="n"><span class="pill pnd">running</span></td><td class="n">28.47 → 29.11?</td></tr>
+      <tr><th>Setting</th><th class="n">Without reset</th><th class="n">With reset</th><th class="n">Change</th></tr>
+      <tr><td>SogCLR γ 0.2, reset every 10 epochs</td><td class="n">27.45</td><td class="n">27.76 ± 0.05</td><td class="n"><span class="pill pos">+0.31</span></td></tr>
+      <tr><td>SogCLR γ 0.2, reset every 5 epochs (1 seed)</td><td class="n">27.45</td><td class="n">27.09</td><td class="n"><span class="pill neg">−0.36</span></td></tr>
+      <tr><td>Cosine τ + τ-consistent, γ 0.2, reset every 10</td><td class="n">28.47</td><td class="n">27.50 ± 0.42</td><td class="n"><span class="pill neg">−0.97</span></td></tr>
     </table></div>
+    <p class="fg2"><b>Verdict: only partly.</b> An occasional reset helps a little (every seed beats the best no-reset seed), so outdated memory does hurt. But it falls well short of the schedule's 29.11, and it hurts τ-consistent memory. Our current best guess: after τ rises, plain SogCLR's stale numbers temporarily shrink the loss's gradients sample by sample, which is gentler than a reset. Confirming that is the next step.</p>
   </div>
 </section>
 
@@ -201,7 +203,8 @@ code{font:.85em "IBM Plex Mono",monospace;background:var(--bg);padding:1px 5px;b
     <li><span><b>γ sweep on the laptop:</b> the fix helps more as γ falls (+0.07 to +0.45), and γ = 0.2 was the best setting.</span></li>
     <li><span><b>Tried learned temperatures</b> (iSogCLR). No gain.</span></li>
     <li><span><b>Partial fine-tuning</b> (train the last ResNet block): the fix speeds up early training but ties at the end.</span></li>
-    <li><span><b>Full training on HPRC</b>, 23 GPU runs: confirmed the best recipe (29.11, all seeds ahead). Found that the fix hurts there, which led to the memory-wipe explanation. Now testing it directly with memory resets.</span></li>
+    <li><span><b>Full training on HPRC</b>, 23 GPU runs: confirmed the best recipe (29.11, all seeds ahead). Found that the fix hurts there.</span></li>
+    <li><span><b>Tested a memory-reset explanation</b> with 7 more GPU runs. Resets help a little (+0.31) but don't explain the full effect.</span></li>
   </ol></div>
 </section>
 
@@ -209,7 +212,7 @@ code{font:.85em "IBM Plex Mono",monospace;background:var(--bg);padding:1px 5px;b
   <h2>Limitations</h2>
   <div class="card"><ul>
     <li>One model size and one data size (100K CC3M). The γ = 0.5 and 0.1 full-training runs are single seed.</li>
-    <li>The memory-wipe explanation fits all our results, and the reset test checks it directly, but it isn't proven in general.</li>
+    <li>We show that how SogCLR handles τ changes matters, but we haven't pinned down exactly why. A simple reset explains only part of it.</li>
     <li>Laptop numbers are far below full training in absolute terms. Use them only to compare methods within the same setup.</li>
   </ul></div>
 </section>
