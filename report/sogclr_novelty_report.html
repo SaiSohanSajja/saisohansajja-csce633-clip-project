@@ -79,10 +79,40 @@ code{font:.85em "IBM Plex Mono",monospace;background:var(--bg);padding:1px 5px;b
 </div>
 
 <section>
-  <h2>The short version</h2>
+  <h2>Our goal</h2>
+  <div class="card">
+    <p>The course project asks us to improve how CLIP is trained: train on 100K image–caption pairs from CC3M, then test on MS-COCO by checking whether the model finds the right caption for each image and the right image for each caption.</p>
+    <p>Our part was to find a <b>new change to the training objective</b> that beats the two baselines, CLIP and SogCLR, for the novelty points.</p>
+  </div>
+</section>
+
+<section>
+  <h2>Background in one paragraph</h2>
+  <div class="card">
+    <p>CLIP learns by pulling each image toward its own caption and pushing it away from the other captions in the batch (the "negatives"). That needs big batches. SogCLR fixes this for small batches by keeping a <b>memory for each training sample</b>: a running average of how hard its negatives are. One knob, <b>γ</b>, sets how fast that memory updates. The course default is γ = 0.8, which mostly trusts the newest batch. A second knob, the <b>temperature τ</b>, sets how sharply the model focuses on the hardest negatives.</p>
+  </div>
+</section>
+
+<section>
+  <h2>What we did, in order</h2>
+  <div class="card"><ol class="steps">
+    <li><span><b>Built a laptop version of the experiment.</b> No GPU at first, so we froze pretrained encoders, cached their features, and trained only small layers on top. Each run took minutes, so we could test many ideas with 3 seeds each.</span></li>
+    <li><span><b>Screened ideas.</b> A false-negative filter barely helped. A cosine temperature schedule (τ cycling between 0.01 and 0.05) clearly helped.</span></li>
+    <li><span><b>Found a flaw</b> in how SogCLR stores its memory: the units depend on τ, so when the schedule changes τ the memory goes stale. We built a fix ("τ-consistent memory") and unit-tested it.</span></li>
+    <li><span><b>Swept γ on the laptop:</b> the fix helped more as γ fell (+0.07 to +0.45), and γ = 0.2 was the best setting.</span></li>
+    <li><span><b>Tried learned temperatures</b> (iSogCLR-style) and <b>partial fine-tuning</b> (training the last ResNet block). Neither changed the picture.</span></li>
+    <li><span><b>Ran full training on HPRC</b> GPUs, 3 seeds per setting. Confirmed the best recipe and found that our fix hurts there.</span></li>
+    <li><span><b>Tested a memory-reset explanation</b> with 7 more GPU runs. Resets help a little (+0.31) but don't explain the full effect.</span></li>
+  </ol></div>
+</section>
+
+<section>
+  <h2>Why our method is better</h2>
   <div class="card"><ul>
-    <li><b>What works:</b> SogCLR plus a cosine temperature schedule (τ cycles between 0.01 and 0.05 every 10 epochs), with SogCLR's memory rate lowered from the default 0.8 to <b>γ = 0.2</b>. It's free and needs only two flags.</li>
-    <li><b>Why it's interesting:</b> neither change helps on its own. The schedule alone does nothing, and γ = 0.2 alone makes things worse. Only the combination wins.</li>
+    <li><b>The method:</b> SogCLR plus a cosine temperature schedule (τ cycles between 0.01 and 0.05 every 10 epochs), with SogCLR's memory rate lowered from the default 0.8 to <b>γ = 0.2</b>.</li>
+    <li><b>It wins clearly:</b> +2.76 over CLIP and +1.05 over SogCLR. Even its worst seed beats the best seed of every other setting, so it isn't luck.</li>
+    <li><b>Neither change works alone, only the pair does.</b> Low γ alone hurts: the memory averages over many old snapshots of a model that keeps changing. The schedule alone does nothing at γ = 0.8, because the memory barely matters there. Together, low γ gives a smooth, stable estimate, and the way SogCLR's memory reacts to each change in τ keeps it from going too stale. You wouldn't find this by tuning one knob at a time.</li>
+    <li><b>It's free:</b> no extra memory, no extra compute, two settings changed.</li>
     <li><b>What's going on underneath:</b> SogCLR keeps a running estimate for each training sample, stored in units that depend on τ. When τ changes, plain SogCLR handles that "wrongly": the estimate goes stale. That turns out to matter.</li>
     <li><b>Our proposed fix, honestly reported:</b> we built "τ-consistent memory", which handles τ changes correctly. It helps when encoders are frozen (up to +0.45) but hurts in full training (−0.64). So the "wrong" handling is actually useful once the encoder trains.</li>
     <li><b>It's not just a memory reset:</b> resetting the memory on a timer gives a small gain (+0.31) but recovers only about a fifth of the effect. The exact mechanism is still an open question, which we state as a limitation.</li>
@@ -90,7 +120,7 @@ code{font:.85em "IBM Plex Mono",monospace;background:var(--bg);padding:1px 5px;b
 </section>
 
 <section>
-  <h2>Full training on HPRC</h2>
+  <h2>Results: full training on HPRC</h2>
   <p class="fg2">ResNet-50 + DistilBERT, both trained end to end, 30 epochs, batch 128, A100 GPU, course default settings otherwise. Mean recall, 3 seeds.</p>
   <div class="card">
     <div class="bars" role="img" aria-label="Bar chart of mean recall per method; table below has the same numbers">
@@ -192,20 +222,6 @@ code{font:.85em "IBM Plex Mono",monospace;background:var(--bg);padding:1px 5px;b
     <li><b>Learned temperatures</b> (iSogCLR-style, one τ per sample, or one shared learned τ): τ collapsed to its minimum (0.005) within a few epochs. All variants scored below plain SogCLR (11.5–12.7 vs 12.68, laptop, 1 seed).</li>
     <li><b>τ-consistent memory in full training</b>: see above. It's correct and helps with frozen encoders, but not in full training.</li>
   </ul></div>
-</section>
-
-<section>
-  <h2>What we did, in order</h2>
-  <div class="card"><ol class="steps">
-    <li><span><b>Built a laptop version of the experiment.</b> No GPU, so we froze pretrained encoders, cached their features, and trained only small projection layers. That gave fast, cheap comparisons across 3 seeds.</span></li>
-    <li><span><b>Screened ideas.</b> The false-negative filter barely helped. The cosine temperature schedule clearly helped (+0.7 over SogCLR).</span></li>
-    <li><span><b>Found the stale-memory issue</b> in how SogCLR stores its memory when τ changes. We built the τ-consistent fix and unit-tested it.</span></li>
-    <li><span><b>γ sweep on the laptop:</b> the fix helps more as γ falls (+0.07 to +0.45), and γ = 0.2 was the best setting.</span></li>
-    <li><span><b>Tried learned temperatures</b> (iSogCLR). No gain.</span></li>
-    <li><span><b>Partial fine-tuning</b> (train the last ResNet block): the fix speeds up early training but ties at the end.</span></li>
-    <li><span><b>Full training on HPRC</b>, 23 GPU runs: confirmed the best recipe (29.11, all seeds ahead). Found that the fix hurts there.</span></li>
-    <li><span><b>Tested a memory-reset explanation</b> with 7 more GPU runs. Resets help a little (+0.31) but don't explain the full effect.</span></li>
-  </ol></div>
 </section>
 
 <section>
