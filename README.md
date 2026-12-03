@@ -1,3 +1,28 @@
+# CSCE 633: Improving CLIP Training (Sohan's part)
+
+SogCLR + cosine temperature schedule + lower γ, built on the course iSogCLR codebase.
+
+**Best model:** the normal SogCLR command plus
+```
+--ita_type sogclr --sogclr_gamma 0.2 --temp_sched cosine --temp_min 0.01 --temp_max 0.05 --temp_period 10
+```
+
+| Method (30 epochs, final checkpoint, 3 seeds) | I→T R@1 | T→I R@1 | COCO mean recall |
+|---|---|---|---|
+| CLIP | 12.52 | 9.28 | 26.35 ± 0.12 |
+| SogCLR (γ 0.8) | 13.52 | 10.41 | 28.06 ± 0.28 |
+| SogCLR + cosine τ, γ 0.2 | 14.27 | 11.01 | **29.11 ± 0.20** |
+
+ImageNet zero-shot has not been run for these models yet.
+
+**Where things are**
+- Code changes: `bimodal_exps/models/losses.py` (schedule, τ-consistent memory, memory reset), `bimodal_exps/models/model_clip.py`, `bimodal_exps/clip.py` (flags).
+- Extra flags: `--tau_consistent` (rescale memory when τ changes), `--mem_refresh N` (reset memory every N epochs).
+- HPRC scripts and raw results for all 30 runs: `experiments/` (see `experiments/README.md`).
+- Frozen-encoder proxy experiments: `proxy/`. Unit tests: `tests/`. Write-ups: `report/`.
+
+---
+
 # iSogCLR PyTorch Implementation
 
 In this repo, we show how to train a self-supervised model by using Global Contrastive Loss (GCL) on a widely used bimodal image-text dataset [CC3M](https://ai.google.com/research/ConceptualCaptions/download).

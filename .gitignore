@@ -6,3 +6,6 @@ job_output*
 __pycache__/
 output/
 checkpoints/
+
+# local logs
+proxy/logs/
