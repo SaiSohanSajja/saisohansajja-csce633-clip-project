@@ -1,4 +1,4 @@
-# CSCE 633: Improving CLIP Training (Sohan's part)
+# CSCE 633: Improving CLIP Training (Sai Sohan Sajja)
 
 SogCLR + cosine temperature schedule + lower γ, built on the course iSogCLR codebase.
 
